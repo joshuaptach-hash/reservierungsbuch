@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reservierungsbuch</title>
 <meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="only light">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{color-scheme:light;--bg:light-dark(#fff,#111);--ink:light-dark(#111,#f2f2f2);--on:light-dark(#fff,#111);--g:var(--ink);--g2:light-dark(#f1f1f1,#222);--red:var(--ink);--mid:#8a8a8a;--sel:#8a8a8a;--line:light-dark(#cfcfcf,#444);--floor:light-dark(#f3f3f3,#1b1b1b);--tab:light-dark(#fff,#2c2c2c)}
+:root{color-scheme:light;--bg:#fff;--ink:#111;--on:#fff;--g:var(--ink);--g2:#f1f1f1;--red:var(--ink);--mid:#8a8a8a;--sel:#8a8a8a;--line:#cfcfcf;--floor:#f3f3f3;--tab:#fff}
 /* Immer hell, auch wenn Tablet oder App auf dunkel stehen */
-:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
+:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:only light}
+html,body{background:#fff;color:#111}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
