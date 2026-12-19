@@ -261,7 +261,7 @@ export const sendMail = onDocumentCreated({ document: 'mail/{id}', secrets: [SMT
   const m = await db.runTransaction(async tx => { const sn = await tx.get(ref); if (!sn.exists || sn.data().state !== 'neu') return null; tx.update(ref, { state: 'sende' }); return sn.data(); });
   if (!m) return; // schon in Arbeit oder erledigt
   let url = ''; try { url = SMTP_URL.value(); } catch (e) {}
-  if (!url) { await ref.update({ state: 'kein-versand' }); return; }
+  if (!url || url === 'aus') { await ref.update({ state: 'kein-versand' }); return; } // 'aus': Secret angelegt, aber noch kein Mailanbieter
   try {
     const tp = url === 'test' ? nodemailer.createTransport({ jsonTransport: true }) : nodemailer.createTransport(url);
     const from = MAIL_FROM.value();
