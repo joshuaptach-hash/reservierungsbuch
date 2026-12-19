@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>Reservierungsbuch</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#111;--on:#fff;--g:var(--ink);--g2:#f1f1f1;--red:var(--ink);--mid:#8a8a8a;--sel:#8a8a8a;--line:#cfcfcf;--floor:#f3f3f3;--tab:#fff}
+/* Immer hell, auch wenn Tablet oder App auf dunkel stehen */
+:root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:only light}
+html,body{background:#fff;color:#111}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header{background:var(--bg);color:var(--ink);padding:20px max(16px,5vw) 0;border-bottom:2px solid var(--ink)}
+h1{font:800 clamp(32px,7vw,48px)/1.05 system-ui,Roboto,sans-serif;margin:0 0 4px}
+header p{margin:0 0 16px;opacity:.65}
+nav{display:flex;gap:6px;overflow-x:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:12px 14px;border-radius:8px 8px 0 0;font-weight:600;background:var(--g2)}
+nav a.on{background:var(--ink);color:var(--on)}
+main{padding:20px max(16px,5vw) 40px;max-width:900px}
+#vBuch{max-width:1500px}
+h2{font:800 24px/1.1 system-ui,Roboto,sans-serif;margin:22px 0 10px}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.chip{flex:none;scroll-snap-align:start;min-width:64px;min-height:56px;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:600 15px/1.2 system-ui,Roboto,sans-serif;cursor:pointer;padding:6px 10px}
+.chip small{display:block;font-weight:400;font-size:13px;opacity:.75}
+.chip.on{background:var(--ink);border-color:var(--ink);color:var(--on)}
+.chip:disabled{opacity:.35;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.step{display:flex;align-items:center;gap:14px}
+.step button{width:48px;height:48px;border-radius:50%;border:2px solid var(--g);background:none;color:var(--ink);font-size:24px;cursor:pointer}
+.step b{font-size:28px;min-width:2ch;text-align:center}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,select,textarea{width:100%;font:16px system-ui,Roboto,sans-serif;padding:12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.go{margin-top:18px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--ink);color:var(--on);font:800 18px system-ui,Roboto,sans-serif;cursor:pointer}
+.go.alt{background:var(--bg);color:var(--ink);border:2px solid var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
+.ok{background:var(--g2);border-left:6px solid var(--g);padding:16px;border-radius:10px;margin-top:18px}
+.warn{border-left-style:dashed}
+.kpi{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px}
+.kpi div b{display:block;font:800 40px/1 system-ui,Roboto,sans-serif;color:var(--g)}
+.plan{background:var(--floor);border-radius:14px;padding:8px}
+.plan svg{display:block;width:100%;height:auto}
+.plan text{font:800 34px system-ui,Roboto,sans-serif;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
+.plan .sub{font:600 24px system-ui,Roboto,sans-serif}
+.plan g{cursor:pointer}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;margin:8px 0 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+.res{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.res .t{font:800 22px system-ui,Roboto,sans-serif;width:56px}
+.res .w{flex:1}
+.tag{font-size:13px;padding:2px 8px;border-radius:20px;background:var(--g2);margin-right:4px}
+.res button,.link{border:0;background:none;color:var(--red);font:600 16px system-ui,Roboto,sans-serif;min-height:44px;cursor:pointer;padding:0}
+.note{font-size:13px;opacity:.7}
+.hrs{display:grid;grid-template-columns:44px 64px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
+.hrs input[type=checkbox]{width:24px;height:24px;accent-color:var(--g)}
+.hrs input:disabled{opacity:.4}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.seats label{margin:0;font-weight:600;font-size:14px}
+#saved{color:var(--g);font-weight:600}
+#badge:not(:empty){background:var(--ink);color:var(--on);border-radius:10px;padding:1px 7px;font-size:13px;margin-left:4px}
+nav a.on #badge{background:var(--on);color:var(--ink)}
+.widget{display:block;border:2px solid var(--ink);border-radius:12px;padding:14px 16px;color:var(--ink);text-decoration:none;margin:4px 0 8px}
+.widget b{font-size:20px}
+.card{border:2px solid var(--ink);border-radius:12px;padding:16px;margin:12px 0}
+.card.done{border-style:dashed;opacity:.75}
+.pax{font:800 40px/1 system-ui,Roboto,sans-serif}
+.card h3{margin:6px 0 4px;font-size:20px}
+.card q{display:block;margin:8px 0;font-style:italic}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row>*{flex:1 1 140px}
+.btn{min-height:48px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font:700 16px system-ui,Roboto,sans-serif;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--on)}
+.units{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:8px}
+.u{display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px;margin:0;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:44px}
+.u input{width:20px;height:20px;flex:none;accent-color:var(--ink)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+.toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--on);border-radius:12px;padding:14px 16px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:9}
+/* Reservierungsbuch: schlichte Tagesliste */
+#vBuch{max-width:1240px;padding-top:14px}
+.btools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.bbtn{min-height:48px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:600 16px system-ui,Roboto,sans-serif;padding:0 18px;cursor:pointer}
+.bbtn.pri{background:var(--ink);color:var(--on)}
+.btools .note{flex:1 1 260px}
+.bk{display:block}
+#leafR{display:none}
+.lhead{display:flex;align-items:flex-start;gap:24px;flex-wrap:wrap;margin-bottom:16px}
+.bdate{font:800 clamp(28px,4vw,40px)/1.1 system-ui,Roboto,sans-serif}
+.bsub{font-size:17px;color:var(--mid);margin-top:4px}
+.kp{display:flex;gap:28px;margin-top:14px}
+.kp b{display:block;font:800 34px/1 system-ui,Roboto,sans-serif}
+.kp span{font-size:14px;color:var(--mid)}
+.cal{margin-left:auto;display:grid;grid-template-columns:repeat(7,36px);gap:2px;font:400 13px system-ui,Roboto,sans-serif;text-align:center}
+.cal b{font-weight:600;color:var(--mid);line-height:24px}
+.cal button{border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;width:36px;height:32px;padding:0;cursor:pointer}
+.cal button.has{font-weight:800}
+.cal button.on{background:var(--ink);color:var(--on)}
+.cal button:focus-visible{outline:2px solid var(--mid)}
+.lines{width:100%;border-collapse:collapse;table-layout:fixed;font-size:18px}
+.lines th{text-align:left;font:600 14px system-ui,Roboto,sans-serif;color:var(--mid);padding:8px 10px;border-bottom:2px solid var(--ink)}
+.lines td{padding:0 10px;height:58px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lines td:first-child{font-weight:800}
+.lines td.c{text-align:center}
+.lines th.c{text-align:center}
+.lines tr.ln{cursor:pointer}
+.lines tr.ln:hover td,.lines tr.ln:focus-visible td{background:var(--g2)}
+.lines tr.arr td{color:var(--mid)}
+.lines .da{display:inline-block;font:600 12px system-ui,Roboto,sans-serif;border:1px solid currentColor;border-radius:10px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+.lines .src{font-size:13px;color:var(--mid);margin-left:6px}
+.lines tr.add td{color:var(--ink);font-weight:700;border-bottom:0;background:var(--g2)}
+.lines tr.empty td{height:auto;padding:22px 10px;color:var(--mid);white-space:normal;font-weight:400}
+.lines tr.edit td{padding:6px 4px;background:var(--g2);height:auto}
+.lines tr.edit input{width:100%;height:46px;padding:0 10px;border:2px solid var(--ink);border-radius:8px;font:400 17px system-ui,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.lines tr.edit2 td{height:auto;padding:8px 4px 14px;background:var(--g2);white-space:normal;font-size:15px}
+.eact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.eact .bbtn{flex:none}
+#e-info{flex:1 1 220px}
+@media(max-width:1000px){.cal{margin-left:0}}
+@media(max-width:700px){.lines{font-size:16px}}
+[hidden]{display:none!important}
+.gate{max-width:440px;margin:0 auto;padding:48px 20px}
+.gate h1{font-size:34px;margin-bottom:6px}
+.gate .sub{color:var(--mid);margin:0 0 18px}
+.gate .link{display:block;margin-top:10px}
+.pick{display:block;width:100%;text-align:left;min-height:60px;border:2px solid var(--ink);border-radius:12px;background:var(--bg);color:var(--ink);font:700 18px system-ui,Roboto,sans-serif;padding:12px 16px;margin:8px 0;cursor:pointer}
+.pick small{display:block;font-weight:400;font-size:14px;color:var(--mid)}
+.copy{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.copy input,.copy select{flex:1 1 180px;width:auto}
+.copy .bbtn{display:inline-flex;align-items:center;text-decoration:none;flex:none}
+.mem{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.mem div{flex:1}
+.mem small{display:block;color:var(--mid)}
+#vSet textarea{font:13px ui-monospace,Menlo,Consolas,monospace}
+.sup{border-top:2px solid var(--ink);margin-top:28px;padding-top:8px}
+</style>
+</head>
+<body>
+<section class="gate" id="vWait"><p class="sub">Einen Moment …</p></section>
+
+<section class="gate" id="vLogin" hidden>
+<h1>Reservierungsbuch</h1>
+<p class="sub">Anmeldung für Inhaber und Personal</p>
+<form id="fl">
+<label for="lemail">E-Mail</label><input id="lemail" type="email" required autocomplete="username">
+<label for="lpw">Passwort</label><input id="lpw" type="password" required autocomplete="current-password">
+<button class="go" type="submit" id="lgo">Anmelden</button>
+<button type="button" class="link" id="lforgot">Passwort vergessen oder noch keins?</button>
+<p class="ok warn" id="lmsg" role="alert" hidden></p>
+</form>
+</section>
+
+<section class="gate" id="vPick" hidden>
+<h1>Betrieb wählen</h1>
+<p class="sub" id="pwho"></p>
+<div id="plist"></div>
+<div class="sup" id="sup" hidden>
+<h2>Betriebe verwalten</h2>
+<div id="slist"></div>
+<h2>Neuen Betrieb anlegen</h2>
+<form id="fs">
+<label for="sname">Name des Betriebs</label><input id="sname" required maxlength="80" placeholder="z. B. Gasthaus zur Linde">
+<label for="sslug">Kurzname für die Adresse</label><input id="sslug" required maxlength="31" pattern="[a-z0-9][a-z0-9-]+" placeholder="z. B. linde">
+<label for="sowner">E-Mail des Inhabers</label><input id="sowner" type="email" required>
+<label for="sphone">Telefon des Betriebs (für Gäste, optional)</label><input id="sphone" type="tel" maxlength="40">
+<label for="slay">Raumplan</label><select id="slay"><option value="standard">Standard (ein Raum, zehn Tische)</option><option value="sportheim">Sportheim (Wirtschaft, Nebenzimmer, Kegelbahn)</option></select>
+<button class="go alt" type="submit">Betrieb anlegen</button>
+</form>
+<p class="ok" id="smsg" hidden></p>
+</div>
+<button type="button" class="link" id="plogout">Abmelden</button>
+</section>
+
+<div id="app" hidden>
+<header>
+<h1 id="h1">Reservierungsbuch</h1>
+<p><span id="tname"></span> · <span id="st">Verbinde …</span></p>
+<nav id="nav"><a href="#buch" id="tBuch">Reservierungsbuch</a><a href="#plan" id="tChef">Tischplan</a><a href="#anfragen" id="tReq">Anfragen<span id="badge"></span></a><a href="#einstellungen" id="tSet">Einstellungen</a></nav>
+</header>
+
+
+<main id="vChef" hidden>
+<a class="widget" id="wid" href="#anfragen" hidden></a>
+<h2>Tag</h2>
+<div class="scroll" id="days2"></div>
+<h2>Uhrzeit</h2>
+<div class="scroll" id="at"></div>
+<div class="kpi" id="kpi"></div>
+<h2>Raum</h2>
+<div class="scroll" id="rooms"></div>
+<div class="plan"><svg id="plan" viewBox="0 0 1180 960" role="img" aria-label="Raumplan"></svg></div>
+<div class="legend"><span><i style="background:var(--tab)"></i>frei</span><span><i style="background:var(--g)"></i>reserviert</span><span><i style="background:var(--mid)"></i>Stammtisch</span><span><i style="background:transparent"></i>nicht reservierbar</span></div>
+<p class="note" id="plannote"></p>
+<div class="ok" id="tinfo"></div>
+<h2>Reservierungen des Tages</h2>
+<div id="list"></div>
+<h2>Anruf oder WhatsApp eintragen</h2>
+<form id="f2">
+<label for="t2">Uhrzeit</label><select id="t2"></select>
+<label for="p2">Personen</label><input id="p2" type="number" min="1" max="80" value="2">
+<label for="tb2">Tisch oder Raum</label><select id="tb2"></select>
+<label for="n2">Name</label><input id="n2" required>
+<label for="s2">Kam über</label><select id="s2"><option>Telefon</option><option>WhatsApp</option><option>Persönlich</option></select>
+<button class="go" type="submit">Eintragen</button>
+<p id="err2" class="ok warn" hidden></p>
+</form>
+</main>
+
+<main id="vBuch">
+<a class="widget" id="bwid" href="#anfragen" hidden></a>
+<div class="btools">
+<button type="button" class="bbtn" id="bprev">‹ Vortag</button>
+<button type="button" class="bbtn" id="btoday">Heute</button>
+<button type="button" class="bbtn" id="bnext">Nächster Tag ›</button>
+<button type="button" class="bbtn" id="bfs">Vollbild</button>
+<span class="note">Auf „+ Reservierung eintragen“ tippen. Zum Ändern auf einen Eintrag tippen. Zum Blättern wischen.</span>
+</div>
+<div class="bk" id="book"><section class="leaf" id="leafL"></section><section class="leaf" id="leafR"></section></div>
+<datalist id="tlist"></datalist>
+</main>
+
+<main id="vSet" hidden>
+<h2>Online-Reservierung</h2>
+<p>Über diesen Link reservieren eure Gäste. Stellt ihn auf eure Webseite, in Google Maps oder in den WhatsApp-Status.</p>
+<div class="copy"><input id="glink" readonly aria-label="Link zur Online-Reservierung"><button type="button" class="bbtn" id="gcopy">Kopieren</button><a class="bbtn" id="gopen" target="_blank" rel="noopener">Öffnen</a></div>
+<details><summary>In die eigene Webseite einbauen</summary><p class="note">Diesen Code an der Stelle einfügen, an der das Formular erscheinen soll.</p><textarea id="gembed" rows="3" readonly aria-label="Code zum Einbetten"></textarea></details>
+<h2>Sitzplätze und Öffnungszeiten</h2>
+<p class="note" id="staffnote" hidden>Diese Einstellungen kann nur der Inhaber ändern.</p>
+<form id="f3">
+<div id="seats"></div>
+<label for="rq">Ab wie vielen Personen wird eine Online-Buchung zur Anfrage?</label><input id="rq" type="number" min="2" max="200">
+<label>Öffnungszeiten (Zeitraum, in dem man reservieren kann)</label>
+<div id="hrs"></div>
+<button class="go alt" type="submit">Speichern</button> <p id="saved" hidden>Gespeichert. Die Online-Reservierung nutzt jetzt die neuen Werte.</p>
+</form>
+
+<div id="team" hidden>
+<h2>Mitarbeiter</h2>
+<p class="note">Inhaber dürfen alles. Personal führt das Reservierungsbuch und bearbeitet Anfragen, ändert aber keine Einstellungen.</p>
+<div id="members"></div>
+<form id="fm" class="copy"><input id="memail" type="email" required placeholder="E-Mail-Adresse" aria-label="E-Mail-Adresse"><select id="mrole" aria-label="Rolle"><option value="staff">Personal</option><option value="owner">Inhaber</option></select><button class="bbtn pri" type="submit">Hinzufügen</button></form>
+<p class="ok" id="mmsg" hidden></p>
+</div>
+<h2>Konto</h2>
+<p>Angemeldet als <b id="whoami"></b></p>
+<div class="copy"><button type="button" class="bbtn" id="pwreset">Passwort ändern (Mail senden)</button><button type="button" class="bbtn" id="switch" hidden>Betrieb wechseln</button><button type="button" class="bbtn" id="logout">Abmelden</button></div>
+<p class="ok" id="accmsg" hidden></p>
+</main>
+
+<main id="vReq" hidden>
+<h2>Offene Anfragen</h2>
+<p class="note">Feiern im Nebenzimmer und große Gruppen kommen hier als Anfrage an. Erst wenn du annimmst, sind die Plätze fest reserviert.</p>
+<div id="open"></div>
+<h2>Erledigt</h2>
+<div id="closed"></div>
+</main>
+
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

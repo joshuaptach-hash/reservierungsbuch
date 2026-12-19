@@ -1,0 +1,19 @@
+{
+  "name": "reservierungsbuch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "emulators": "npm run build && firebase emulators:start --project demo-resbuch",
+    "test": "npm run build && firebase emulators:exec --project demo-resbuch \"node tests/e2e.cjs\"",
+    "deploy": "npm run build && firebase deploy"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "firebase-admin": "^14.7.0",
+    "firebase-tools": "^14.27.0"
+  }
+}

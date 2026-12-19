@@ -1,0 +1,210 @@
+// Server: Online-Buchung für Gäste (ohne Login) und Verwaltung von Betrieben und Mitarbeitern.
+// Gäste lesen nie direkt aus der Datenbank. Sie bekommen nur „frei / ausgebucht / Anfrage möglich“.
+import { onRequest } from 'firebase-functions/v2/https';
+import { setGlobalOptions } from 'firebase-functions/v2';
+import { defineString } from 'firebase-functions/params';
+import { initializeApp } from 'firebase-admin/app';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+import { createHash, randomBytes } from 'node:crypto';
+import { makeCore, cleanCfg, cleanLayout, min, reD, reT, str, num, pad } from '../../shared/core.js';
+import { LAYOUTS } from '../../shared/layouts.js';
+
+initializeApp();
+setGlobalOptions({ region: 'europe-west3', maxInstances: 10 });
+const db = getFirestore();
+const SUPER_UIDS = defineString('SUPER_UIDS', { default: '' }); // Nutzer-IDs des Betreibers, mit Komma getrennt
+
+const HORIZON = 60;      // so viele Tage im Voraus kann online gebucht werden
+const LEAD = 30;         // Minuten Vorlauf für Online-Buchungen am selben Tag
+const PER_HOUR = 6;      // Online-Buchungen pro Stunde, Betrieb und Anschluss
+const RESERVED = ['api', 'app', 'r', 'admin', 'www', 'login', 'static', 'assets'];
+
+class Err extends Error { constructor(status, code, msg) { super(msg); this.status = status; this.code = code; } }
+const bad = (msg, code = 'ungueltig') => new Err(400, code, msg);
+
+const nowIn = tz => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  return { d: `${p.year}-${p.month}-${p.day}`, m: +p.hour * 60 + +p.minute };
+};
+const addDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.getUTCFullYear() + '-' + pad(x.getUTCMonth() + 1) + '-' + pad(x.getUTCDate()); };
+
+async function loadTenant(slug, { mustBeActive = true } = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug || '')) throw new Err(404, 'unbekannt', 'Diesen Betrieb gibt es nicht.');
+  const sn = await db.doc('tenants/' + slug).get();
+  if (!sn.exists) throw new Err(404, 'unbekannt', 'Diesen Betrieb gibt es nicht.');
+  const t = sn.data();
+  if (mustBeActive && t.active === false) throw new Err(403, 'pausiert', 'Die Online-Reservierung ist zurzeit nicht verfügbar.');
+  const layout = cleanLayout(t.layout) || LAYOUTS.standard;
+  return { slug, name: t.name || slug, tz: t.tz || 'Europe/Berlin', active: t.active !== false, layout, cfg: cleanCfg(t.cfg, layout), phone: str(t.phone, 40) };
+}
+
+// Zustand einer Uhrzeit aus Sicht des Gastes
+function slotState(core, now, d, t, p, art) {
+  if (d === now.d && min(t) < now.m + LEAD) return 'vorbei';
+  const rq = core.isReq(art, p), mx = art === 'tisch' ? core.maxSeats() : core.seats(art);
+  if (art === 'tisch' ? (!rq && p > mx) : p > mx) return 'zuviele';
+  if (rq) return core.isRoomUnit(art) && core.busy(d, art, t) ? 'voll' : 'anfrage';
+  return core.fit(d, t, p, art).length ? 'frei' : 'voll';
+}
+const dayBookings = async (ref, d) => (await ref.where('d', '==', d).get()).docs.map(x => ({ id: x.id, ...x.data() }));
+
+function guestInput(tn, core, q) {
+  const now = nowIn(tn.tz), d = str(q.d, 10), p = Math.round(num(q.p)), art = str(q.art, 20) || 'tisch';
+  if (!reD.test(d) || d < now.d || d > addDays(now.d, HORIZON)) throw bad('Dieser Tag kann online nicht gebucht werden.');
+  if (!(p >= 1 && p <= 500)) throw bad('Bitte die Personenzahl prüfen.');
+  if (art !== 'tisch' && !(core.isRoomUnit(art) && core.seats(art) > 0)) throw bad('Diese Auswahl gibt es nicht.');
+  return { now, d, p, art };
+}
+
+async function publicInfo(tn) {
+  const core = makeCore(tn.layout, tn.cfg, () => []), now = nowIn(tn.tz);
+  return {
+    name: tn.name, phone: tn.phone, today: now.d, horizon: HORIZON, h: tn.cfg.h,
+    arts: core.arts().map(a => ({ ...a, max: a.id === 'tisch' ? core.maxSeats() : core.seats(a.id) })),
+    reqFrom: core.reqFrom(),
+  };
+}
+
+async function publicSlots(tn, q) {
+  const ref = db.collection(`tenants/${tn.slug}/bookings`);
+  const pre = makeCore(tn.layout, tn.cfg, () => []), { now, d, p, art } = guestInput(tn, pre, q);
+  const list = await dayBookings(ref, d), core = makeCore(tn.layout, tn.cfg, () => list);
+  const mx = art === 'tisch' ? core.maxSeats() : core.seats(art);
+  return { d, p, art, rq: core.isReq(art, p), mx, slots: core.slotsFor(d).map(t => ({ t, s: slotState(core, now, d, t, p, art) })) };
+}
+
+async function rateLimit(tn, req) {
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unbekannt';
+  const hour = Math.floor(Date.now() / 36e5), id = createHash('sha256').update(tn.slug + '|' + ip).digest('hex').slice(0, 24) + '-' + hour;
+  const ref = db.doc('ratelimits/' + id);
+  await db.runTransaction(async tx => {
+    const sn = await tx.get(ref), n = sn.exists ? sn.data().n || 0 : 0;
+    if (n >= PER_HOUR) throw new Err(429, 'zuviel', 'Zu viele Reservierungen in kurzer Zeit. Bitte ruft kurz an.');
+    tx.set(ref, { n: n + 1, exp: new Date((hour + 2) * 36e5) });
+  });
+}
+
+async function publicBook(tn, req) {
+  const q = req.body || {};
+  if (str(q.website)) return { ok: true, kind: 'booking' }; // Honigtopf-Feld: Bots füllen es aus, Menschen sehen es nicht
+  const ref = db.collection(`tenants/${tn.slug}/bookings`);
+  const pre = makeCore(tn.layout, tn.cfg, () => []), { now, d, p, art } = guestInput(tn, pre, q);
+  const t = str(q.t, 5), n = str(q.n, 80), ph = str(q.ph, 40), msg = str(q.msg, 500), occ = str(q.occ, 40);
+  if (!reT.test(t) || !pre.slotsFor(d).includes(t)) throw bad('Diese Uhrzeit kann nicht gebucht werden.');
+  if (n.length < 2) throw bad('Bitte einen Namen angeben.');
+  if (ph.replace(/\D/g, '').length < 5) throw bad('Bitte eine Telefonnummer angeben.');
+  await rateLimit(tn, req);
+  const c = Date.now();
+  if (pre.isReq(art, p)) {
+    const list = await dayBookings(ref, d), core = makeCore(tn.layout, tn.cfg, () => list), s = slotState(core, now, d, t, p, art);
+    if (s !== 'anfrage') throw new Err(409, 'voll', 'Diese Uhrzeit ist leider nicht mehr möglich.');
+    await db.collection(`tenants/${tn.slug}/requests`).add({ d, t, p, n, ph, msg, occ: occ || 'Sonstiges', wish: art, c, st: 'offen', src: 'Online' });
+    return { ok: true, kind: 'request', d, t, p };
+  }
+  await db.runTransaction(async tx => {
+    const list = (await tx.get(ref.where('d', '==', d))).docs.map(x => ({ id: x.id, ...x.data() }));
+    const core = makeCore(tn.layout, tn.cfg, () => list);
+    if (slotState(core, now, d, t, p, art) !== 'frei') throw new Err(409, 'voll', 'Diese Uhrzeit ist leider gerade vergeben worden. Bitte wählt eine andere.');
+    tx.set(ref.doc(), { d, t, p, n, ph, msg, s: 'Online', tb: core.fit(d, t, p, art)[0].id, tx: '', c, a: false });
+  });
+  return { ok: true, kind: 'booking', d, t, p };
+}
+
+// ---- Angemeldete Nutzer ----
+async function whoAmI(req) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+  if (!m) throw new Err(401, 'anmelden', 'Bitte anmelden.');
+  let tok; try { tok = await getAuth().verifyIdToken(m[1]); } catch (e) { throw new Err(401, 'anmelden', 'Bitte neu anmelden.'); }
+  const sup = SUPER_UIDS.value().split(',').map(s => s.trim()).filter(Boolean).includes(tok.uid);
+  return { uid: tok.uid, email: tok.email || '', sup };
+}
+const roleIn = async (slug, uid) => { const sn = await db.doc(`tenants/${slug}/members/${uid}`).get(); return sn.exists ? sn.data().role : null; };
+async function needOwner(me, slug) { if (!me.sup && await roleIn(slug, me.uid) !== 'owner') throw new Err(403, 'verboten', 'Das darf nur der Inhaber.'); }
+const needSuper = me => { if (!me.sup) throw new Err(403, 'verboten', 'Nur für den Betreiber.'); };
+
+async function addMember(slug, tenantName, emailRaw, role) {
+  const email = str(emailRaw, 120).toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben.');
+  if (!['owner', 'staff'].includes(role)) throw bad('Unbekannte Rolle.');
+  let user, isNew = false;
+  try { user = await getAuth().getUserByEmail(email); }
+  catch (e) { user = await getAuth().createUser({ email, password: randomBytes(24).toString('base64url') }); isNew = true; }
+  const batch = db.batch();
+  batch.set(db.doc(`tenants/${slug}/members/${user.uid}`), { uid: user.uid, email, role, added: Date.now() });
+  batch.set(db.doc('users/' + user.uid), { email, tenants: { [slug]: { role, name: tenantName } } }, { merge: true });
+  await batch.commit();
+  let link = null; // Link, mit dem ein neuer Nutzer sein Passwort festlegt
+  if (isNew) try { link = await getAuth().generatePasswordResetLink(email); } catch (e) { link = null; }
+  return { uid: user.uid, email, role, isNew, link };
+}
+
+async function removeMember(slug, uid) {
+  const col = db.collection(`tenants/${slug}/members`), sn = await col.doc(uid).get();
+  if (!sn.exists) return { ok: true };
+  if (sn.data().role === 'owner' && (await col.where('role', '==', 'owner').get()).size <= 1) throw bad('Der letzte Inhaber kann nicht entfernt werden.');
+  const batch = db.batch();
+  batch.delete(col.doc(uid));
+  batch.set(db.doc('users/' + uid), { tenants: { [slug]: FieldValue.delete() } }, { merge: true });
+  await batch.commit();
+  return { ok: true };
+}
+
+async function createTenant(q) {
+  const slug = str(q.slug, 31).toLowerCase(), name = str(q.name, 80);
+  if (!/^[a-z0-9][a-z0-9-]{1,30}$/.test(slug) || RESERVED.includes(slug)) throw bad('Kurzname: 2 bis 31 Zeichen, nur Kleinbuchstaben, Ziffern und Bindestrich.');
+  if (name.length < 2) throw bad('Bitte einen Namen für den Betrieb angeben.');
+  const layout = cleanLayout(typeof q.layout === 'string' ? LAYOUTS[q.layout] : q.layout) || LAYOUTS.standard;
+  const ref = db.doc('tenants/' + slug);
+  await db.runTransaction(async tx => {
+    if ((await tx.get(ref)).exists) throw new Err(409, 'vergeben', 'Diesen Kurznamen gibt es schon.');
+    tx.set(ref, { name, active: true, tz: 'Europe/Berlin', layout, cfg: cleanCfg(null, layout), phone: str(q.phone, 40), created: Date.now() });
+  });
+  const owner = q.ownerEmail ? await addMember(slug, name, q.ownerEmail, 'owner') : null;
+  return { slug, name, owner };
+}
+
+async function route(req) {
+  const p = req.path.replace(/^\/api(?=\/|$)/, '').split('/').filter(Boolean), m = req.method;
+  // Gäste
+  if (p[0] === 't' && p[1] && p.length === 2 && m === 'GET') return publicInfo(await loadTenant(p[1]));
+  if (p[0] === 't' && p[2] === 'slots' && m === 'GET') return publicSlots(await loadTenant(p[1]), req.query);
+  if (p[0] === 't' && p[2] === 'book' && m === 'POST') return publicBook(await loadTenant(p[1]), req);
+  // Angemeldet
+  if (p[0] === 'me' && m === 'GET') {
+    const me = await whoAmI(req), sn = await db.doc('users/' + me.uid).get();
+    return { uid: me.uid, email: me.email, super: me.sup, tenants: (sn.exists && sn.data().tenants) || {} };
+  }
+  if (p[0] === 't' && p[2] === 'members') {
+    const me = await whoAmI(req), tn = await loadTenant(p[1], { mustBeActive: false });
+    await needOwner(me, tn.slug);
+    if (m === 'POST') return addMember(tn.slug, tn.name, (req.body || {}).email, (req.body || {}).role || 'staff');
+    if (m === 'DELETE' && p[3]) return removeMember(tn.slug, p[3]);
+  }
+  if (p[0] === 'admin' && p[1] === 'tenants') {
+    const me = await whoAmI(req); needSuper(me);
+    if (m === 'GET' && !p[2]) return { tenants: (await db.collection('tenants').get()).docs.map(x => ({ slug: x.id, name: x.data().name, active: x.data().active !== false, created: x.data().created || 0 })) };
+    if (m === 'POST' && !p[2]) return createTenant(req.body || {});
+    if (m === 'PATCH' && p[2]) {
+      await loadTenant(p[2], { mustBeActive: false });
+      const q = req.body || {}, up = {};
+      if (typeof q.active === 'boolean') up.active = q.active;
+      if (q.name) up.name = str(q.name, 80);
+      if (q.phone != null) up.phone = str(q.phone, 40);
+      if (q.layout) { const l = cleanLayout(typeof q.layout === 'string' ? LAYOUTS[q.layout] : q.layout); if (!l) throw bad('Der Raumplan ist nicht gültig.'); up.layout = l; }
+      if (Object.keys(up).length) await db.doc('tenants/' + p[2]).update(up);
+      return { ok: true };
+    }
+  }
+  throw new Err(404, 'unbekannt', 'Nicht gefunden.');
+}
+
+export const api = onRequest({ cors: true }, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json(await route(req)); }
+  catch (e) {
+    if (e instanceof Err) return res.status(e.status).json({ error: e.code, message: e.message });
+    console.error(e);
+    res.status(500).json({ error: 'fehler', message: 'Das hat gerade nicht geklappt. Bitte später nochmal versuchen.' });
+  }
+});

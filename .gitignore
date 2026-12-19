@@ -1,0 +1,7 @@
+node_modules/
+public/
+functions/index.js
+functions/index.js.map
+*.log
+.firebase/
+functions/.env.local

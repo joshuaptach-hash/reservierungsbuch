@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="only light">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>Tisch reservieren</title>
+<style>
+:root{color-scheme:only light;--ink:#111;--line:#cfcfcf;--mid:#6b6b6b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:#fff;color:var(--ink)}
+body{font:16px/1.5 Georgia,"Times New Roman",serif;overflow-x:clip}
+header{text-align:center;padding:26px 16px 18px;border-bottom:3px double var(--ink)}
+h1{font:400 clamp(28px,6vw,40px)/1.15 Georgia,serif;margin:0 0 6px}
+header p{margin:0;font-style:italic;color:var(--mid)}
+main{max-width:620px;margin:0 auto;padding:8px 16px 48px}
+h2{font:700 17px/1.3 Georgia,serif;border-bottom:1px solid var(--ink);padding-bottom:6px;margin:30px 0 12px}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+#art{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.chip{flex:none;scroll-snap-align:start;min-width:64px;min-height:56px;border:1px solid var(--ink);background:#fff;color:var(--ink);font:400 15px/1.3 Georgia,serif;cursor:pointer;padding:6px 10px;border-radius:0}
+.chip small{display:block;font-size:13px;font-style:italic;opacity:.8}
+.chip.on{background:var(--ink);color:#fff}
+.chip:disabled{opacity:.4;cursor:not-allowed;text-decoration:line-through}
+.step{display:flex;align-items:center;gap:14px}
+.step button{width:48px;height:48px;border:1px solid var(--ink);background:#fff;color:var(--ink);font:24px Georgia,serif;cursor:pointer;border-radius:0}
+.step b{font:400 30px Georgia,serif;min-width:2ch;text-align:center}
+label{display:block;font-weight:700;font-size:15px;margin:14px 0 4px}
+input,select,textarea{width:100%;font:16px Georgia,serif;padding:12px;border:1px solid var(--ink);border-radius:0;background:#fff;color:var(--ink)}
+.go{margin-top:20px;width:100%;min-height:54px;border:0;background:var(--ink);color:#fff;font:700 17px Georgia,serif;cursor:pointer;border-radius:0}
+.go:disabled{opacity:.5;cursor:not-allowed}
+.box{border:1px solid var(--ink);padding:16px;margin-top:18px;font-size:15px}
+.box.warn{border-style:dashed}
+.note{font-size:13px;font-style:italic;color:var(--mid);text-align:center;margin-top:28px;border-top:1px solid var(--line);padding-top:14px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #8a8a8a;outline-offset:2px}
+body.embed header{display:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1 id="h1">Tisch reservieren</h1><p id="sub">Einen Moment …</p></header>
+<main id="main" hidden>
+<div id="form">
+<h2>Was möchtet ihr reservieren?</h2>
+<div id="art"></div>
+<h2>Tag</h2>
+<div class="scroll" id="days"></div>
+<h2>Personen</h2>
+<div class="step"><button type="button" id="minus" aria-label="weniger">−</button><b id="pers">2</b><button type="button" id="plus" aria-label="mehr">+</button></div>
+<div class="box warn" id="big" hidden></div>
+<h2>Uhrzeit</h2>
+<div class="grid" id="slots"></div>
+<form id="f" novalidate>
+<div id="reqf" hidden>
+<div class="box" id="reqinfo"></div>
+<label for="occ">Anlass</label><select id="occ"><option>Geburtstag</option><option>Firmenfeier</option><option>Vereinsfeier</option><option>Hochzeit</option><option>Trauerfeier</option><option>Sonstiges</option></select>
+</div>
+<label for="nm">Name oder Firma</label><input id="nm" required autocomplete="name" maxlength="80">
+<label for="ph">Telefon</label><input id="ph" type="tel" required autocomplete="tel" maxlength="40">
+<label for="msg">Nachricht (optional)</label><textarea id="msg" rows="2" maxlength="500" placeholder="z. B. Kinderstuhl, Allergie, Anlass"></textarea>
+<div class="hp" aria-hidden="true"><label for="website">Bitte leer lassen</label><input id="website" tabindex="-1" autocomplete="off"></div>
+<div class="box warn" id="err" role="alert" hidden></div>
+<button class="go" type="submit" id="send" disabled>Verbindlich reservieren</button>
+</form>
+</div>
+<div class="box" id="done" role="status" hidden></div>
+<button class="go" type="button" id="again" hidden>Weitere Reservierung</button>
+<p class="note"><span id="hint"></span> Eine Reservierung gilt für 2 Stunden. Der passende Tisch wird automatisch vergeben. Name, Telefon und Nachricht werden nur gespeichert, um die Reservierung zu bearbeiten.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),WD=['So','Mo','Di','Mi','Do','Fr','Sa'],ORD=[1,2,3,4,5,6,0];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),pad=n=>String(n).padStart(2,'0');
+const qs=new URLSearchParams(location.search);
+// Adresse: /r/<betrieb> oder ?b=<betrieb> (zum Einbetten: &embed=1)
+const slug=(qs.get('b')||location.pathname.split('/').filter(Boolean)[1]||'').toLowerCase();
+const API=(window.RES_API||'')+'/api/t/'+encodeURIComponent(slug);
+if(qs.get('embed'))document.body.classList.add('embed');
+let info=null,day=null,pers=2,art='tisch',pick=null,sl=null,seq=0,busy=false;
+const call=async(path,opt)=>{const r=await fetch(API+path,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.message||'Das hat gerade nicht geklappt. Bitte später nochmal versuchen.');return j};
+const addDays=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.getUTCFullYear()+'-'+pad(x.getUTCMonth()+1)+'-'+pad(x.getUTCDate())};
+const wd=d=>new Date(d+'T12:00:00Z').getUTCDay();
+const open=d=>{const h=info.h[wd(d)];return!!(h&&h[0])};
+const fmt=d=>{const x=new Date(d+'T12:00:00Z');return WD[x.getUTCDay()]+', '+x.getUTCDate()+'.'+(x.getUTCMonth()+1)+'.'};
+const A=()=>info.arts.find(a=>a.id===art)||info.arts[0];
+function draw(){
+  $('art').innerHTML=info.arts.map(a=>`<button type="button" class="chip${a.id===art?' on':''}" data-art="${esc(a.id)}">${esc(a.label)}<small>${esc(a.sub||'')}</small></button>`).join('');
+  $('art').parentNode.querySelector('h2').hidden=$('art').hidden=info.arts.length<2;
+  let h='';for(let i=0;i<21;i++){const d=addDays(info.today,i),x=new Date(d+'T12:00:00Z'),c=!open(d);h+=`<button type="button" class="chip${d===day?' on':''}" data-d="${d}"${c?' disabled':''}>${WD[x.getUTCDay()]}<small>${x.getUTCDate()}.${x.getUTCMonth()+1}.</small></button>`}
+  $('days').innerHTML=h;
+  $('pers').textContent=pers;
+  const a=A(),rq=sl?sl.rq:false,over=sl&&sl.slots.length&&sl.slots.every(s=>s.s==='zuviele');
+  $('big').hidden=!over;
+  if(over)$('big').textContent=art==='tisch'?`Für mehr als ${sl.mx} Personen ruft bitte kurz an${info.phone?' ('+info.phone+')':''}.`:`${a.name||a.label}: höchstens ${sl.mx} Personen. Für mehr ruft bitte kurz an${info.phone?' ('+info.phone+')':''}.`;
+  $('reqf').hidden=!rq;
+  $('reqinfo').textContent=art==='tisch'?`Ab ${info.reqFrom} Personen schickt ihr eine Anfrage. Wir planen passende Tische ein und melden uns zur Bestätigung.`:'Das läuft als Anfrage. Wir prüfen den Termin und melden uns zur Bestätigung.';
+  $('send').textContent=rq?'Anfrage senden':'Verbindlich reservieren';
+  const lab={frei:'frei',voll:'ausgebucht',anfrage:'Anfrage möglich',vorbei:'vorbei',zuviele:'zu viele'};
+  if(!sl)$('slots').innerHTML='<p>Lade Uhrzeiten …</p>';
+  else if(!sl.slots.length)$('slots').innerHTML='<p>An diesem Tag ist geschlossen.</p>';
+  else $('slots').innerHTML=sl.slots.map(s=>{const ok=s.s==='frei'||s.s==='anfrage';if(!ok&&pick===s.t)pick=null;return`<button type="button" class="chip${pick===s.t?' on':''}" data-t="${s.t}"${ok?'':' disabled'}>${s.t}<small>${lab[s.s]||''}</small></button>`}).join('');
+  $('send').disabled=!pick||busy;
+}
+async function load(){
+  const my=++seq;sl=null;draw();
+  try{const r=await call(`/slots?d=${day}&p=${pers}&art=${encodeURIComponent(art)}`);if(my===seq){sl=r;draw()}}
+  catch(e){if(my===seq){$('slots').innerHTML=`<p>${esc(e.message)}</p>`}}
+}
+let deb;const later=()=>{clearTimeout(deb);draw();deb=setTimeout(load,250)};
+document.addEventListener('click',e=>{
+  const q=s=>e.target.closest(s),a=q('[data-art]'),d=q('[data-d]'),t=q('[data-t]');
+  if(a){art=a.dataset.art;pick=null;const x=A();if(art!=='tisch'&&pers<6)pers=Math.min(x.max||6,x.req?20:6);load()}
+  if(d){day=d.dataset.d;pick=null;load()}
+  if(t){pick=t.dataset.t;$('err').hidden=true;draw()}
+});
+$('minus').onclick=()=>{pers=Math.max(1,pers-1);pick=null;later()};
+$('plus').onclick=()=>{pers=Math.min(200,pers+1);pick=null;later()};
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();if(!pick||busy)return;
+  const err=$('err'),n=$('nm').value.trim(),ph=$('ph').value.trim();
+  const say=(m,el)=>{err.hidden=false;err.textContent=m;if(el)el.focus()};
+  if(n.length<2)return say('Bitte einen Namen eintragen.',$('nm'));
+  if(ph.replace(/\D/g,'').length<5)return say('Bitte eine Telefonnummer eintragen, damit wir euch erreichen.',$('ph'));
+  busy=true;err.hidden=true;$('send').textContent='Wird gesendet …';draw();$('send').textContent='Wird gesendet …';
+  try{
+    const r=await call('/book',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:day,t:pick,p:pers,art,n,ph,msg:$('msg').value,occ:$('occ').value,website:$('website').value})});
+    const a=A(),was=art==='tisch'?'Tisch':(a.name||a.label);
+    $('done').innerHTML=r.kind==='request'
+      ?`<b>Anfrage gesendet.</b><br>${fmt(day)} um ${pick} Uhr für ${pers} Personen.<br>Das ist noch keine feste Buchung. Wir prüfen die Anfrage und melden uns unter ${esc(ph)}.`
+      :`<b>Reserviert.</b><br>${esc(was)} am ${fmt(day)} um ${pick} Uhr für ${pers} Personen auf den Namen ${esc(n)}.<br>Falls ihr doch nicht kommen könnt, sagt bitte kurz Bescheid${info.phone?' unter '+esc(info.phone):''}.`;
+    $('form').hidden=true;$('done').hidden=false;$('again').hidden=false;$('done').scrollIntoView({block:'center'});
+  }catch(x){say(x.message);load()}
+  busy=false;draw();
+});
+$('again').onclick=()=>{pick=null;$('f').reset();$('form').hidden=false;$('done').hidden=true;$('again').hidden=true;load();scrollTo(0,0)};
+(async()=>{
+  if(!slug){$('sub').textContent='Diese Adresse ist nicht vollständig.';return}
+  try{info=await call('')}catch(e){$('sub').textContent=e.message;return}
+  document.title='Reservieren · '+info.name;$('sub').textContent=info.name;
+  for(let i=0;i<21;i++){const d=addDays(info.today,i);if(open(d)){day=d;break}}
+  if(!day)day=info.today;
+  const z=ORD.filter(w=>!(info.h[w]&&info.h[w][0])).map(w=>WD[w]);$('hint').textContent=z.length?'Ruhetag: '+z.join(', ')+'.':'';
+  $('main').hidden=false;load();
+})();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+rules_version = '2';
+// Gäste haben keinen direkten Zugriff auf die Datenbank: Online-Buchungen laufen über den Server.
+// Angemeldete Mitarbeiter sehen nur die Daten ihres eigenen Betriebs.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function authed() { return request.auth != null; }
+    function member(tid) { return authed() && exists(/databases/$(db)/documents/tenants/$(tid)/members/$(request.auth.uid)); }
+    function owner(tid) { return authed() && get(/databases/$(db)/documents/tenants/$(tid)/members/$(request.auth.uid)).data.role == 'owner'; }
+    function validBooking() {
+      let b = request.resource.data;
+      return b.d is string && b.d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && b.t is string && b.t.matches('^[0-9]{2}:[0-9]{2}$')
+        && b.p is int && b.p >= 1 && b.p <= 500
+        && b.n is string && b.n.size() <= 300;
+    }
+
+    match /users/{uid} {
+      allow get: if authed() && request.auth.uid == uid;
+    }
+    match /tenants/{tid} {
+      allow get: if member(tid);
+      // Inhaber ändern nur die Einstellungen. Name, Raumplan und Status ändert der Betreiber.
+      allow update: if owner(tid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cfg']);
+
+      match /members/{uid} {
+        allow get: if authed() && request.auth.uid == uid && member(tid);
+        allow read: if owner(tid);
+      }
+      match /bookings/{id} {
+        allow read, delete: if member(tid);
+        allow create, update: if member(tid) && validBooking();
+      }
+      match /requests/{id} {
+        allow read, update: if member(tid);
+        allow delete: if owner(tid);
+      }
+    }
+  }
+}
