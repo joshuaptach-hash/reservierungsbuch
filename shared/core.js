@@ -4,7 +4,7 @@ export const pad = n => String(n).padStart(2, '0');
 export const min = t => { const [a, b] = t.split(':'); return a * 60 + +b; };
 export const hm = m => pad(m / 60 | 0) + ':' + pad(m % 60);
 export const times = (a, b) => { const r = []; for (let m = min(a); m <= min(b); m += 30) r.push(hm(m)); return r; };
-export const reD = /^\d{4}-\d\d-\d\d$/, reT = /^\d\d:\d\d$/;
+export const reD = /^\d{4}-\d\d-\d\d$/, reT = /^\d\d:\d\d$/, reMail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const str = (v, n = 300) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 export const num = v => Number.isFinite(+v) ? +v : 0;
 
@@ -47,7 +47,8 @@ export function cleanCfg(x, layout) {
     h[w] = Array.isArray(a) && reT.test(a[1]) && reT.test(a[2]) ? [a[0] ? 1 : 0, a[1], a[2]] : DEFH[w];
   }
   Object.keys(def).forEach(k => { seats[k] = Math.max(0, Math.min(500, Math.round(num(x.seats && x.seats[k] != null ? x.seats[k] : def[k])))); });
-  return { h, seats, reqMin: Math.max(2, Math.min(500, Math.round(num(x.reqMin)) || 15)) };
+  const mail = str(x.mail, 120).toLowerCase();
+  return { h, seats, reqMin: Math.max(2, Math.min(500, Math.round(num(x.reqMin)) || 15)), mail: reMail.test(mail) ? mail : '' };
 }
 
 // getB(): alle bekannten Reservierungen [{id,d,t,p,tb,...}]

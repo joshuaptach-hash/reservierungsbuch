@@ -137,6 +137,17 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .mem small{display:block;color:var(--mid)}
 #vSet textarea{font:13px ui-monospace,Menlo,Consolas,monospace}
 .sup{border-top:2px solid var(--ink);margin-top:28px;padding-top:8px}
+/* Raumplan bearbeiten */
+#vChef.editing .noed{display:none!important}
+#vChef.editing .plan{outline:3px dashed var(--mid);outline-offset:2px}
+#vChef.editing #plan{touch-action:none;user-select:none;-webkit-user-select:none}
+#vChef.editing #plan g{cursor:grab}
+#ed .box{border:2px solid var(--ink);border-radius:12px;padding:14px 16px;margin:12px 0}
+#ed h3{margin:0 0 6px;font-size:18px}
+#ed .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;align-items:end}
+#ed .f label{margin:0;font-size:14px}
+#ed .ck{display:flex;gap:10px;align-items:center;font-weight:400;margin:8px 0;min-height:36px}
+#ed .ck input{width:22px;height:22px;flex:none;accent-color:var(--ink)}
 </style>
 </head>
 <body>
@@ -192,9 +203,11 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <div class="kpi" id="kpi"></div>
 <h2>Raum</h2>
 <div class="scroll" id="rooms"></div>
+<div class="copy"><button type="button" class="bbtn" id="edstart" hidden>Raumplan bearbeiten</button></div>
 <div class="plan"><svg id="plan" viewBox="0 0 1180 960" role="img" aria-label="Raumplan"></svg></div>
 <div class="legend"><span><i style="background:var(--tab)"></i>frei</span><span><i style="background:var(--g)"></i>reserviert</span><span><i style="background:var(--mid)"></i>Stammtisch</span><span><i style="background:transparent"></i>nicht reservierbar</span></div>
 <p class="note" id="plannote"></p>
+<div id="ed" hidden></div>
 <div class="ok" id="tinfo"></div>
 <h2>Reservierungen des Tages</h2>
 <div id="list"></div>
@@ -233,6 +246,8 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 <form id="f3">
 <div id="seats"></div>
 <label for="rq">Ab wie vielen Personen wird eine Online-Buchung zur Anfrage?</label><input id="rq" type="number" min="2" max="200">
+<label for="nmail">E-Mail für Benachrichtigungen (optional)</label><input id="nmail" type="email" maxlength="120" placeholder="z. B. info@euer-betrieb.de">
+<p class="note">An diese Adresse geht eine Mail bei jeder neuen Online-Reservierung und Anfrage. Gäste können auf ihre Bestätigung antworten, die Antwort landet dann hier.</p>
 <label>Öffnungszeiten (Zeitraum, in dem man reservieren kann)</label>
 <div id="hrs"></div>
 <button class="go alt" type="submit">Speichern</button> <p id="saved" hidden>Gespeichert. Die Online-Reservierung nutzt jetzt die neuen Werte.</p>

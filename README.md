@@ -13,6 +13,8 @@ Online-Reservierung für Gäste und ein digitales Reservierungsbuch für Tablet 
 - Gäste sehen nur „frei“, „ausgebucht“ oder „Anfrage möglich“. Sie lesen nie direkt aus der Datenbank.
 - Alle Geräte eines Betriebs sehen dieselben Daten, live. Ohne Netz läuft die Admin-App weiter und überträgt später.
 - Rollen: Inhaber (alles), Personal (Buch, Tischplan, Anfragen), Betreiber (legt Betriebe an, sieht Gästedaten erst nach „Zugang holen“).
+- Gäste bekommen auf Wunsch eine Bestätigung per Mail, auch bei Zusage oder Absage einer Anfrage. Der Betrieb kann sich über neue Online-Buchungen per Mail benachrichtigen lassen.
+- Inhaber bearbeiten ihren Raumplan selbst: Tische anlegen, ziehen, in der Größe ändern, Räume anlegen.
 
 ## Ordner
 
@@ -37,12 +39,12 @@ Braucht Node 22 und Java 21.
 2. Eine Web-App im Projekt anlegen und deren Werte in `web/firebase-config.js` eintragen.
 3. In der Firebase-Konsole unter Authentication das eigene Konto anlegen und die Nutzer-ID (UID) kopieren. Datei `functions/.env.<projekt-id>` anlegen mit `SUPER_UIDS=<UID>`.
 4. Dienstkonto-Schlüssel als Secret `FIREBASE_SERVICE_ACCOUNT` und die Projekt-ID als Variable `FIREBASE_PROJECT_ID` im GitHub-Repository hinterlegen. Ab dann spielt jeder Push auf `main` die neue Version auf.
-5. In Firestore eine Löschregel (TTL) für die Sammlung `ratelimits` auf das Feld `exp` setzen.
+5. In Firestore Löschregeln (TTL) für die Sammlungen `ratelimits` und `mail` auf das Feld `exp` setzen.
+6. Mailversand: Zugang eines Mail-Anbieters als Secret hinterlegen, `firebase functions:secrets:set SMTP_URL` (Form `smtps://nutzer:passwort@smtp.anbieter.de:465`), und in `functions/.env.<projekt-id>` den Absender eintragen: `MAIL_FROM=reservierung@deine-domain.de`. Ohne SMTP_URL werden Mails nur vorgemerkt (Sammlung `mail`, Zustand `kein-versand`).
 
 ## Noch offen
 
-- Bestätigung an Gäste per Mail oder SMS
-- Raumplan-Editor für Betriebe (bisher legt der Betreiber den Plan an)
+- Bestätigung per SMS (braucht einen bezahlten SMS-Anbieter)
 - Abo und Bezahlung, Impressum, Datenschutzerklärung, Vertrag zur Auftragsverarbeitung
 - Schutz gegen Bots über die einfache Bremse hinaus (App Check oder Captcha)
 - Export der Reservierungen

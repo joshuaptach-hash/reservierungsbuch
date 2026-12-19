@@ -19,8 +19,8 @@ service cloud.firestore {
     }
     match /tenants/{tid} {
       allow get: if member(tid);
-      // Inhaber ändern nur die Einstellungen. Name, Raumplan und Status ändert der Betreiber.
-      allow update: if owner(tid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cfg']);
+      // Inhaber ändern Einstellungen und Raumplan. Name und Status ändert der Betreiber.
+      allow update: if owner(tid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cfg', 'layout']);
 
       match /members/{uid} {
         allow get: if authed() && request.auth.uid == uid && member(tid);

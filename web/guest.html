@@ -59,6 +59,7 @@ body.embed header{display:none}
 </div>
 <label for="nm">Name oder Firma</label><input id="nm" required autocomplete="name" maxlength="80">
 <label for="ph">Telefon</label><input id="ph" type="tel" required autocomplete="tel" maxlength="40">
+<label for="em">E-Mail für die Bestätigung (optional)</label><input id="em" type="email" autocomplete="email" maxlength="120" inputmode="email">
 <label for="msg">Nachricht (optional)</label><textarea id="msg" rows="2" maxlength="500" placeholder="z. B. Kinderstuhl, Allergie, Anlass"></textarea>
 <div class="hp" aria-hidden="true"><label for="website">Bitte leer lassen</label><input id="website" tabindex="-1" autocomplete="off"></div>
 <div class="box warn" id="err" role="alert" hidden></div>
@@ -67,7 +68,7 @@ body.embed header{display:none}
 </div>
 <div class="box" id="done" role="status" hidden></div>
 <button class="go" type="button" id="again" hidden>Weitere Reservierung</button>
-<p class="note"><span id="hint"></span> Eine Reservierung gilt für 2 Stunden. Der passende Tisch wird automatisch vergeben. Name, Telefon und Nachricht werden nur gespeichert, um die Reservierung zu bearbeiten.</p>
+<p class="note"><span id="hint"></span> Eine Reservierung gilt für 2 Stunden. Der passende Tisch wird automatisch vergeben. Name, Telefon, E-Mail und Nachricht werden nur gespeichert, um die Reservierung zu bearbeiten.</p>
 </main>
 <script>
 {
@@ -119,17 +120,18 @@ $('minus').onclick=()=>{pers=Math.max(1,pers-1);pick=null;later()};
 $('plus').onclick=()=>{pers=Math.min(200,pers+1);pick=null;later()};
 $('f').addEventListener('submit',async e=>{
   e.preventDefault();if(!pick||busy)return;
-  const err=$('err'),n=$('nm').value.trim(),ph=$('ph').value.trim();
+  const err=$('err'),n=$('nm').value.trim(),ph=$('ph').value.trim(),em=$('em').value.trim();
   const say=(m,el)=>{err.hidden=false;err.textContent=m;if(el)el.focus()};
   if(n.length<2)return say('Bitte einen Namen eintragen.',$('nm'));
   if(ph.replace(/\D/g,'').length<5)return say('Bitte eine Telefonnummer eintragen, damit wir euch erreichen.',$('ph'));
+  if(em&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em))return say('Bitte die E-Mail-Adresse prüfen oder das Feld leer lassen.',$('em'));
   busy=true;err.hidden=true;$('send').textContent='Wird gesendet …';draw();$('send').textContent='Wird gesendet …';
   try{
-    const r=await call('/book',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:day,t:pick,p:pers,art,n,ph,msg:$('msg').value,occ:$('occ').value,website:$('website').value})});
-    const a=A(),was=art==='tisch'?'Tisch':(a.name||a.label);
+    const r=await call('/book',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({d:day,t:pick,p:pers,art,n,ph,em,msg:$('msg').value,occ:$('occ').value,website:$('website').value})});
+    const a=A(),was=art==='tisch'?'Tisch':(a.name||a.label),ml=r.mail?`<br>Eine Bestätigung ist unterwegs an ${esc(em)}.`:'';
     $('done').innerHTML=r.kind==='request'
-      ?`<b>Anfrage gesendet.</b><br>${fmt(day)} um ${pick} Uhr für ${pers} Personen.<br>Das ist noch keine feste Buchung. Wir prüfen die Anfrage und melden uns unter ${esc(ph)}.`
-      :`<b>Reserviert.</b><br>${esc(was)} am ${fmt(day)} um ${pick} Uhr für ${pers} Personen auf den Namen ${esc(n)}.<br>Falls ihr doch nicht kommen könnt, sagt bitte kurz Bescheid${info.phone?' unter '+esc(info.phone):''}.`;
+      ?`<b>Anfrage gesendet.</b><br>${fmt(day)} um ${pick} Uhr für ${pers} Personen.<br>Das ist noch keine feste Buchung. Wir prüfen die Anfrage und melden uns unter ${esc(ph)}.${ml}`
+      :`<b>Reserviert.</b><br>${esc(was)} am ${fmt(day)} um ${pick} Uhr für ${pers} Personen auf den Namen ${esc(n)}.<br>Falls ihr doch nicht kommen könnt, sagt bitte kurz Bescheid${info.phone?' unter '+esc(info.phone):''}.${ml}`;
     $('form').hidden=true;$('done').hidden=false;$('again').hidden=false;$('done').scrollIntoView({block:'center'});
   }catch(x){say(x.message);load()}
   busy=false;draw();

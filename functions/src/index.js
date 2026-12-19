@@ -2,18 +2,24 @@
 // Gäste lesen nie direkt aus der Datenbank. Sie bekommen nur „frei / ausgebucht / Anfrage möglich“.
 import { onRequest } from 'firebase-functions/v2/https';
 import { setGlobalOptions } from 'firebase-functions/v2';
-import { defineString } from 'firebase-functions/params';
+import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { defineString, defineSecret } from 'firebase-functions/params';
+import nodemailer from 'nodemailer';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { createHash, randomBytes } from 'node:crypto';
-import { makeCore, cleanCfg, cleanLayout, min, reD, reT, str, num, pad } from '../../shared/core.js';
+import { makeCore, cleanCfg, cleanLayout, min, reD, reT, reMail, str, num, pad } from '../../shared/core.js';
 import { LAYOUTS } from '../../shared/layouts.js';
 
 initializeApp();
 setGlobalOptions({ region: 'europe-west3', maxInstances: 10 });
 const db = getFirestore();
 const SUPER_UIDS = defineString('SUPER_UIDS', { default: '' }); // Nutzer-IDs des Betreibers, mit Komma getrennt
+// Mailversand: SMTP_URL als Secret (z. B. smtps://nutzer:passwort@smtp.anbieter.de:465), MAIL_FROM als Absender.
+// Ohne SMTP_URL werden Mails nur vorgemerkt und nicht verschickt.
+const SMTP_URL = defineSecret('SMTP_URL');
+const MAIL_FROM = defineString('MAIL_FROM', { default: '' });
 
 const HORIZON = 60;      // so viele Tage im Voraus kann online gebucht werden
 const LEAD = 30;         // Minuten Vorlauf für Online-Buchungen am selben Tag
@@ -36,7 +42,8 @@ async function loadTenant(slug, { mustBeActive = true } = {}) {
   const t = sn.data();
   if (mustBeActive && t.active === false) throw new Err(403, 'pausiert', 'Die Online-Reservierung ist zurzeit nicht verfügbar.');
   const layout = cleanLayout(t.layout) || LAYOUTS.standard;
-  return { slug, name: t.name || slug, tz: t.tz || 'Europe/Berlin', active: t.active !== false, layout, cfg: cleanCfg(t.cfg, layout), phone: str(t.phone, 40) };
+  const cfg = cleanCfg(t.cfg, layout);
+  return { slug, name: t.name || slug, tz: t.tz || 'Europe/Berlin', active: t.active !== false, layout, cfg, phone: str(t.phone, 40), mail: cfg.mail };
 }
 
 // Zustand einer Uhrzeit aus Sicht des Gastes
@@ -56,6 +63,31 @@ function guestInput(tn, core, q) {
   if (art !== 'tisch' && !(core.isRoomUnit(art) && core.seats(art) > 0)) throw bad('Diese Auswahl gibt es nicht.');
   return { now, d, p, art };
 }
+
+// ---- Mails: werden in der Sammlung „mail“ vorgemerkt und von sendMail verschickt ----
+const WDL = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+const longDate = d => { const x = new Date(d + 'T12:00:00Z'); return `${WDL[x.getUTCDay()]}, ${x.getUTCDate()}.${x.getUTCMonth() + 1}.${x.getUTCFullYear()}`; };
+const one = s => String(s || '').replace(/[\r\n]+/g, ' ').trim(); // keine Zeilenumbrüche in Betreff und Kopfzeilen
+function queueMail(batchOrNull, tn, to, subject, text) {
+  if (!reMail.test(to || '')) return null;
+  const ref = db.collection('mail').doc();
+  const data = { to, tenant: tn.slug, from: one(tn.name), replyTo: tn.mail || '', subject: one(subject).slice(0, 200), text, state: 'neu', c: Date.now(), exp: new Date(Date.now() + 30 * 864e5) };
+  return batchOrNull ? batchOrNull.set(ref, data) : ref.set(data);
+}
+const pers = p => p === 1 ? '1 Person' : p + ' Personen';
+const bye = tn => `\n\nViele Grüße\n${tn.name}`;
+const mails = {
+  booked: (tn, b, was) => [`Reservierung bei ${tn.name} am ${longDate(b.d)} um ${b.t} Uhr`,
+    `Hallo ${b.n},\n\neure Reservierung ist eingetragen:\n\n${was} am ${longDate(b.d)} um ${b.t} Uhr für ${pers(b.p)}.\n\nFalls ihr doch nicht kommen könnt, sagt bitte kurz Bescheid${tn.phone ? ' unter ' + tn.phone : ''}.` + bye(tn)],
+  requested: (tn, r) => [`Eure Anfrage bei ${tn.name} für den ${longDate(r.d)}`,
+    `Hallo ${r.n},\n\neure Anfrage ist angekommen: ${r.occ ? r.occ + ' am ' : ''}${longDate(r.d)} um ${r.t} Uhr für ${pers(r.p)}.\n\nDas ist noch keine feste Buchung. Wir prüfen den Termin und melden uns.` + bye(tn)],
+  accepted: (tn, r) => [`Zusage von ${tn.name} für den ${longDate(r.d)}`,
+    `Hallo ${r.n},\n\nwir haben eure Anfrage angenommen. Fest eingetragen ist: ${r.occ ? r.occ + ' am ' : ''}${longDate(r.d)} um ${r.t} Uhr für ${pers(r.p)}.${r.why ? '\n\n' + r.why : ''}\n\nFalls sich etwas ändert, sagt bitte kurz Bescheid${tn.phone ? ' unter ' + tn.phone : ''}.` + bye(tn)],
+  rejected: (tn, r) => [`Eure Anfrage bei ${tn.name} für den ${longDate(r.d)}`,
+    `Hallo ${r.n},\n\nleider können wir eure Anfrage für den ${longDate(r.d)} um ${r.t} Uhr (${pers(r.p)}) nicht annehmen.${r.why ? '\n\n' + r.why : ''}\n\nVielleicht passt ein anderer Termin${tn.phone ? '. Ruft gern an unter ' + tn.phone : ''}.` + bye(tn)],
+  notify: (tn, x, kind) => [`${kind === 'request' ? 'Neue Anfrage' : 'Neue Online-Reservierung'}: ${x.n}, ${pers(x.p)}, ${longDate(x.d)} ${x.t} Uhr`,
+    `${kind === 'request' ? 'Neue Anfrage' : 'Neue Online-Reservierung'} für ${tn.name}:\n\n${x.n}, ${pers(x.p)}\n${longDate(x.d)} um ${x.t} Uhr${x.occ ? '\nAnlass: ' + x.occ : ''}\nTelefon: ${x.ph}${x.em ? '\nE-Mail: ' + x.em : ''}${x.msg ? '\nNachricht: ' + x.msg : ''}${kind === 'request' ? '\n\nBitte in der App unter „Anfragen“ annehmen oder ablehnen.' : ''}`],
+};
 
 async function publicInfo(tn) {
   const core = makeCore(tn.layout, tn.cfg, () => []), now = nowIn(tn.tz);
@@ -90,7 +122,8 @@ async function publicBook(tn, req) {
   if (str(q.website)) return { ok: true, kind: 'booking' }; // Honigtopf-Feld: Bots füllen es aus, Menschen sehen es nicht
   const ref = db.collection(`tenants/${tn.slug}/bookings`);
   const pre = makeCore(tn.layout, tn.cfg, () => []), { now, d, p, art } = guestInput(tn, pre, q);
-  const t = str(q.t, 5), n = str(q.n, 80), ph = str(q.ph, 40), msg = str(q.msg, 500), occ = str(q.occ, 40);
+  const t = str(q.t, 5), n = one(str(q.n, 80)), ph = one(str(q.ph, 40)), msg = str(q.msg, 500), occ = one(str(q.occ, 40)), em = str(q.em, 120).toLowerCase();
+  if (em && !reMail.test(em)) throw bad('Bitte die E-Mail-Adresse prüfen oder das Feld leer lassen.');
   if (!reT.test(t) || !pre.slotsFor(d).includes(t)) throw bad('Diese Uhrzeit kann nicht gebucht werden.');
   if (n.length < 2) throw bad('Bitte einen Namen angeben.');
   if (ph.replace(/\D/g, '').length < 5) throw bad('Bitte eine Telefonnummer angeben.');
@@ -99,16 +132,20 @@ async function publicBook(tn, req) {
   if (pre.isReq(art, p)) {
     const list = await dayBookings(ref, d), core = makeCore(tn.layout, tn.cfg, () => list), s = slotState(core, now, d, t, p, art);
     if (s !== 'anfrage') throw new Err(409, 'voll', 'Diese Uhrzeit ist leider nicht mehr möglich.');
-    await db.collection(`tenants/${tn.slug}/requests`).add({ d, t, p, n, ph, msg, occ: occ || 'Sonstiges', wish: art, c, st: 'offen', src: 'Online' });
-    return { ok: true, kind: 'request', d, t, p };
+    const r = { d, t, p, n, ph, em, msg, occ: occ || 'Sonstiges', wish: art, c, st: 'offen', src: 'Online' };
+    await db.collection(`tenants/${tn.slug}/requests`).add(r);
+    await Promise.all([em && queueMail(null, tn, em, ...mails.requested(tn, r)), tn.mail && queueMail(null, tn, tn.mail, ...mails.notify(tn, r, 'request'))]);
+    return { ok: true, kind: 'request', d, t, p, mail: !!em };
   }
   await db.runTransaction(async tx => {
     const list = (await tx.get(ref.where('d', '==', d))).docs.map(x => ({ id: x.id, ...x.data() }));
     const core = makeCore(tn.layout, tn.cfg, () => list);
     if (slotState(core, now, d, t, p, art) !== 'frei') throw new Err(409, 'voll', 'Diese Uhrzeit ist leider gerade vergeben worden. Bitte wählt eine andere.');
-    tx.set(ref.doc(), { d, t, p, n, ph, msg, s: 'Online', tb: core.fit(d, t, p, art)[0].id, tx: '', c, a: false });
+    tx.set(ref.doc(), { d, t, p, n, ph, em, msg, s: 'Online', tb: core.fit(d, t, p, art)[0].id, tx: '', c, a: false });
   });
-  return { ok: true, kind: 'booking', d, t, p };
+  const b = { d, t, p, n, ph, em, msg }, was = art === 'tisch' ? 'Ein Tisch' : pre.RN[art.slice(5)].name;
+  await Promise.all([em && queueMail(null, tn, em, ...mails.booked(tn, b, was)), tn.mail && queueMail(null, tn, tn.mail, ...mails.notify(tn, b, 'booking'))]);
+  return { ok: true, kind: 'booking', d, t, p, mail: !!em };
 }
 
 // ---- Angemeldete Nutzer ----
@@ -207,4 +244,28 @@ export const api = onRequest({ cors: true }, async (req, res) => {
     console.error(e);
     res.status(500).json({ error: 'fehler', message: 'Das hat gerade nicht geklappt. Bitte später nochmal versuchen.' });
   }
+});
+
+// Antwort auf eine Anfrage: Der Gast bekommt eine Mail, sobald in der App angenommen oder abgelehnt wurde
+export const requestAnswered = onDocumentUpdated('tenants/{tid}/requests/{rid}', async ev => {
+  const a = ev.data.before.data(), b = ev.data.after.data();
+  if (a.st !== 'offen' || !['angenommen', 'abgelehnt'].includes(b.st) || !reMail.test(b.em || '')) return;
+  const tn = await loadTenant(ev.params.tid, { mustBeActive: false });
+  const r = { d: str(b.d, 10), t: str(b.t, 5), p: Math.round(num(b.p)), n: one(str(b.n, 80)), occ: one(str(b.occ, 40)), why: str(b.why, 500) };
+  await queueMail(null, tn, b.em, ...(b.st === 'angenommen' ? mails.accepted(tn, r) : mails.rejected(tn, r)));
+});
+
+// Verschickt vorgemerkte Mails
+export const sendMail = onDocumentCreated({ document: 'mail/{id}', secrets: [SMTP_URL] }, async ev => {
+  const ref = ev.data.ref;
+  const m = await db.runTransaction(async tx => { const sn = await tx.get(ref); if (!sn.exists || sn.data().state !== 'neu') return null; tx.update(ref, { state: 'sende' }); return sn.data(); });
+  if (!m) return; // schon in Arbeit oder erledigt
+  let url = ''; try { url = SMTP_URL.value(); } catch (e) {}
+  if (!url) { await ref.update({ state: 'kein-versand' }); return; }
+  try {
+    const tp = url === 'test' ? nodemailer.createTransport({ jsonTransport: true }) : nodemailer.createTransport(url);
+    const from = MAIL_FROM.value();
+    await tp.sendMail({ from: from ? { name: m.from, address: from.replace(/^.*<|>.*$/g, '') } : undefined, to: m.to, replyTo: m.replyTo || undefined, subject: m.subject, text: m.text });
+    await ref.update({ state: 'gesendet', sent: Date.now() });
+  } catch (e) { console.error('Mail', e); await ref.update({ state: 'fehler', err: String(e && e.message || e).slice(0, 300) }); }
 });

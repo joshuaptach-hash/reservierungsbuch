@@ -2,7 +2,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, deleteDoc, updateDoc, query, where, getDocs } from 'firebase/firestore';
-import { makeCore, cleanCfg, cleanLayout, DUR, min, hm, pad, reD, reT, str, num, unitOf } from '../shared/core.js';
+import { makeCore, cleanCfg, cleanLayout, DUR, min, hm, pad, reD, reT, reMail, str, num, unitOf } from '../shared/core.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -50,8 +50,8 @@ const put = (k, o) => {
 };
 const drop = (k, id) => { Object.keys(extra).forEach(d => { extra[d] = extra[d].filter(b => String(b.id) !== String(id)); }); deleteDoc(doc(col(k), String(id))).catch(fail); };
 const putCfg = () => updateDoc(doc(db, 'tenants', tid), { cfg: JSON.parse(JSON.stringify(C)) }).catch(fail);
-const cleanB = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', ph: str(x.ph), msg: str(x.msg, 500), s: str(x.s), tb: core.isUnit(x.tb) ? x.tb : '', tx: str(x.tx) || (x.tb && !core.isUnit(x.tb) ? String(x.tb) : ''), c: num(x.c), a: !!x.a } : null;
-const cleanR = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', occ: str(x.occ), ph: str(x.ph), msg: str(x.msg, 500), wish: isRoom(x.wish) ? x.wish : 'tisch', c: num(x.c), st: ['offen', 'angenommen', 'abgelehnt'].includes(x.st) ? x.st : 'offen', why: str(x.why), bids: Array.isArray(x.bids) ? x.bids.map(String) : [], units: Array.isArray(x.units) ? x.units.filter(u => core.isUnit(u)) : [], dc: num(x.dc) } : null;
+const cleanB = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', ph: str(x.ph), em: reMail.test(x.em || '') ? x.em : '', msg: str(x.msg, 500), s: str(x.s), tb: core.isUnit(x.tb) ? x.tb : '', tx: str(x.tx) || (x.tb && !core.isUnit(x.tb) ? String(x.tb) : ''), c: num(x.c), a: !!x.a } : null;
+const cleanR = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', occ: str(x.occ), ph: str(x.ph), em: reMail.test(x.em || '') ? x.em : '', msg: str(x.msg, 500), wish: isRoom(x.wish) ? x.wish : 'tisch', c: num(x.c), st: ['offen', 'angenommen', 'abgelehnt'].includes(x.st) ? x.st : 'offen', why: str(x.why), bids: Array.isArray(x.bids) ? x.bids.map(String) : [], units: Array.isArray(x.units) ? x.units.filter(u => core.isUnit(u)) : [], dc: num(x.dc) } : null;
 const merge = () => { S.b = live.concat(...Object.values(extra)); };
 // Ältere Tage werden erst geladen, wenn man im Buch dorthin blättert
 async function needDay(d) {
@@ -69,6 +69,7 @@ const shortN = n => esc(n.length > 11 ? n.slice(0, 10) + '…' : n);
 
 // ---- Tischplan ----
 function drawPlan() {
+  if (ed) { drawEd(); return; }
   const svg = $('plan'), room = RN[rm]; let out = '';
   if (!room) { svg.innerHTML = ''; return; }
   const U = unitOf(rm);
@@ -114,8 +115,9 @@ function render() {
   const sl = slotsFor(day);
   if (!sl.includes(at)) at = at0();
   $('at').innerHTML = sl.map(t => `<button type="button" class="chip${t === at ? ' on' : ''}" data-a="${t}">${t}</button>`).join('');
-  $('rooms').innerHTML = ROOMS.map(r => { const n = S.b.filter(b => b.d === day && roomOf(b.tb) === r.id).length; return `<button type="button" class="chip${r.id === rm ? ' on' : ''}" data-rm="${r.id}">${esc(r.name)}<small>${n} Res.</small></button>`; }).join('');
-  $('rooms').previousElementSibling.hidden = $('rooms').hidden = ROOMS.length < 2;
+  $('rooms').innerHTML = ed ? ed.lay.rooms.map(r => `<button type="button" class="chip${r.id === rm ? ' on' : ''}" data-rm="${r.id}">${esc(r.name || 'Ohne Namen')}<small>${r.only ? 'nur komplett' : ed.lay.tables.filter(t => t.r === r.id).length + ' Tische'}</small></button>`).join('')
+    : ROOMS.map(r => { const n = S.b.filter(b => b.d === day && roomOf(b.tb) === r.id).length; return `<button type="button" class="chip${r.id === rm ? ' on' : ''}" data-rm="${r.id}">${esc(r.name)}<small>${n} Res.</small></button>`; }).join('');
+  $('rooms').previousElementSibling.hidden = $('rooms').hidden = !ed && ROOMS.length < 2;
   const L = S.b.filter(b => b.d === day).sort((a, b) => min(a.t) - min(b.t) || a.tb.localeCompare(b.tb, 'de', { numeric: true }));
   const usable = TABLES.filter(tablesOk), occ = at ? usable.filter(x => activeAt(x.id, at)) : [];
   $('kpi').innerHTML = `<div><b>${L.length}</b>Reservierungen</div><div><b>${L.reduce((a, b) => a + b.p, 0)}</b>Gäste am Tag</div><div><b>${occ.length}/${usable.length}</b>Tische belegt um ${at || '–'}</div>` + ROOMS.filter(r => r.only).map(r => `<div><b>${at && activeAt(unitOf(r.id), at) ? 'belegt' : 'frei'}</b>${esc(r.name)} um ${at || '–'}</div>`).join('');
@@ -243,16 +245,16 @@ function suggest(r) {
   return [];
 }
 function reqCard(r) {
-  const head = `<div class="pax">${r.p} PAX</div><h3>${esc(r.occ)} · ${esc(r.n)}</h3><div>${fmtD(r.d)}, ${esc(r.t)} Uhr · Wunsch: ${r.wish === 'tisch' ? 'Tische' : esc(RN[r.wish.slice(5)].name)}</div><div>Tel. ${esc(r.ph || '–')}</div>${r.msg ? `<q>${esc(r.msg)}</q>` : ''}<div class="note">eingegangen ${ago(r.c)}</div>`;
-  if (r.st !== 'offen') return `<div class="card done">${head}<p><b>${r.st === 'angenommen' ? 'Angenommen' : 'Abgelehnt'}</b>${r.st === 'angenommen' ? ': ' + esc((r.units || []).map(unitName).join(', ')) : ''}${r.why ? `<br>Notiz: ${esc(r.why)}` : ''}</p><button type="button" class="link" data-reo="${esc(r.id)}">Rückgängig</button></div>`;
+  const head = `<div class="pax">${r.p} PAX</div><h3>${esc(r.occ)} · ${esc(r.n)}</h3><div>${fmtD(r.d)}, ${esc(r.t)} Uhr · Wunsch: ${r.wish === 'tisch' ? 'Tische' : esc(RN[r.wish.slice(5)].name)}</div><div>Tel. ${esc(r.ph || '–')}${r.em ? ' · ' + esc(r.em) : ''}</div>${r.msg ? `<q>${esc(r.msg)}</q>` : ''}<div class="note">eingegangen ${ago(r.c)}</div>`;
+  if (r.st !== 'offen') return `<div class="card done">${head}<p><b>${r.st === 'angenommen' ? 'Angenommen' : 'Abgelehnt'}</b>${r.st === 'angenommen' ? ': ' + esc((r.units || []).map(unitName).join(', ')) : ''}${r.why ? `<br>${r.em ? 'Nachricht an den Gast' : 'Notiz'}: ${esc(r.why)}` : ''}</p><button type="button" class="link" data-reo="${esc(r.id)}">Rückgängig</button></div>`;
   const sg = suggest(r), sum = sg.reduce((a, u) => a + seats(u), 0);
   const box = u => { const b = busy(r.d, u, r.t); return `<label class="u"><input type="checkbox" data-u="${esc(u)}" data-r="${esc(r.id)}"${sg.includes(u) ? ' checked' : ''}${b ? ' disabled' : ''}>${esc(unitName(u))} · ${seats(u)}${b ? ' (belegt)' : ''}</label>`; };
   return `<div class="card">${head}
 <h3>Platz zuweisen</h3>
 <div id="sum-${esc(r.id)}">${sg.length ? 'Vorschlag: ' + esc(sg.map(unitName).join(', ')) + ` · ${sum} Plätze für ${r.p} Personen` : 'Kein passender freier Platz gefunden. Bitte unten selbst wählen oder ablehnen.'}</div>
 <details data-r="${esc(r.id)}"><summary>Andere Plätze wählen</summary><div class="units">${unitsAll().map(box).join('')}</div></details>
-<label for="why-${esc(r.id)}">Notiz zur Antwort (optional)</label><input id="why-${esc(r.id)}" placeholder="z. B. telefonisch zugesagt, Buffet ab 19 Uhr">
-<p class="note">Bitte den Gast anrufen oder ihm schreiben. Eine automatische Nachricht geht noch nicht raus.</p>
+<label for="why-${esc(r.id)}">${r.em ? 'Nachricht an den Gast (optional, steht in der Mail)' : 'Notiz zur Antwort (optional)'}</label><input id="why-${esc(r.id)}" placeholder="${r.em ? 'z. B. Buffet ab 19 Uhr ist möglich' : 'z. B. telefonisch zugesagt'}">
+<p class="note">${r.em ? 'Beim Annehmen oder Ablehnen bekommt der Gast automatisch eine Mail an ' + esc(r.em) + '.' : 'Der Gast hat keine E-Mail angegeben. Bitte anrufen.'}</p>
 <p class="ok warn" id="er-${esc(r.id)}" hidden></p>
 <div class="row"><button type="button" class="btn pri" data-acc="${esc(r.id)}">Annehmen</button><button type="button" class="btn" data-rej="${esc(r.id)}">Ablehnen</button></div></div>`;
 }
@@ -282,7 +284,7 @@ function accept(id) {
   if (!us.length) { er.hidden = false; er.textContent = 'Bitte mindestens einen Platz wählen.'; return; }
   const bad = us.filter(u => busy(r.d, u, r.t)); if (bad.length) { er.hidden = false; er.textContent = bad.map(unitName).join(', ') + ' ist inzwischen belegt.'; return; }
   let left = r.p; const ids = [];
-  us.forEach((u, i) => { const p = i === us.length - 1 ? Math.max(1, left) : Math.max(1, Math.min(left, seats(u))); left -= p; const bid = nid() + i, o = { id: bid, d: r.d, t: r.t, p, n: r.n, ph: r.ph, msg: r.occ + (r.msg ? ': ' + r.msg : ''), s: 'Anfrage', tb: u, tx: '', a: false }; S.b.push(o); put('bookings', o); ids.push(bid); });
+  us.forEach((u, i) => { const p = i === us.length - 1 ? Math.max(1, left) : Math.max(1, Math.min(left, seats(u))); left -= p; const bid = nid() + i, o = { id: bid, d: r.d, t: r.t, p, n: r.n, ph: r.ph, em: r.em || '', msg: r.occ + (r.msg ? ': ' + r.msg : ''), s: 'Anfrage', tb: u, tx: '', a: false }; S.b.push(o); put('bookings', o); ids.push(bid); });
   r.st = 'angenommen'; r.bids = ids; r.units = us; r.why = $('why-' + id).value.trim(); r.dc = Date.now(); put('requests', r); render();
 }
 function updSum(rid) {
@@ -296,10 +298,11 @@ document.addEventListener('change', e => { const i = e.target; if (i.dataset && 
 const sid = id => 'st-' + id.replace(/\W/g, '_');
 const drawCfg = () => {
   $('seats').innerHTML = ROOMS.map(r => `<label>${esc(r.name)}</label><div class="seats">` + (r.whole ? `<label>${r.only ? 'Max. Personen' : 'Komplett max.'}<input type="number" min="0" max="500" id="${sid(unitOf(r.id))}" value="${seats(unitOf(r.id))}"></label>` : '') + TABLES.filter(x => x.r === r.id && !x.fix).map(x => `<label>Tisch ${esc(x.id)}<input type="number" min="0" max="200" id="${sid(x.id)}" value="${seats(x.id)}"></label>`).join('') + '</div>').join('') + '<p class="note">Sitzplätze pro Tisch, 0 = nicht reservierbar.</p>';
-  $('rq').value = C.reqMin;
+  $('rq').value = C.reqMin; $('nmail').value = C.mail || '';
   $('hrs').innerHTML = ORD.map(w => { const h = C.h[w]; return `<div class="hrs"><input type="checkbox" id="o${w}" aria-label="${WD[w]} geöffnet"${h[0] ? ' checked' : ''}><b>${WD[w]}</b><input type="time" step="1800" id="a${w}" value="${h[1]}" aria-label="${WD[w]} von"${h[0] ? '' : ' disabled'}><input type="time" step="1800" id="z${w}" value="${h[2]}" aria-label="${WD[w]} letzte Reservierung"${h[0] ? '' : ' disabled'}></div>`; }).join('');
   const own = role === 'owner';
   $('f3').querySelectorAll('input,button').forEach(i => { if (!own) i.disabled = true; });
+  $('edstart').hidden = !own;
   $('staffnote').hidden = own; $('team').hidden = !own;
   $('tlist').innerHTML = ROOMS.filter(r => r.whole).map(r => r.name).concat(TABLES.filter(x => x.fix || seats(x.id) > 0).map(x => x.id)).map(v => `<option value="${esc(v)}">`).join('');
 };
@@ -309,7 +312,7 @@ $('f3').addEventListener('submit', e => {
   e.preventDefault(); if (role !== 'owner') return;
   const h = {}; ORD.forEach(w => { let a = snap($('a' + w).value), z = snap($('z' + w).value); if (min(z) < min(a)) [a, z] = [z, a]; h[w] = [$('o' + w).checked ? 1 : 0, a, z]; });
   const st = {}; Object.keys(cleanCfg(null, LAY).seats).forEach(k => { const el = $(sid(k)); st[k] = el ? Math.max(0, Math.min(500, +el.value || 0)) : 0; });
-  C = cleanCfg({ h, seats: st, reqMin: +$('rq').value || 15 }, LAY); rebuild(); putCfg();
+  C = cleanCfg({ h, seats: st, reqMin: +$('rq').value || 15, mail: $('nmail').value }, LAY); rebuild(); putCfg();
   if (!slotsFor(day).length) day = firstOpen();
   drawCfg(); render(); $('saved').hidden = false; setTimeout(() => $('saved').hidden = true, 3000);
 });
@@ -325,13 +328,122 @@ $('f2').addEventListener('submit', e => {
   at = t; sel = tb; rm = roomOf(tb); $('n2').value = ''; $('tb2').value = ''; render();
 });
 
+// ---- Raumplan bearbeiten (nur Inhaber) ----
+let ed = null, drag = null; // ed = { lay: Arbeitskopie, sel: gewählter Tisch }
+const GRID = 10, PW = 1180, PH = 960, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), snapG = v => Math.round(v / GRID) * GRID;
+['#wid', '#days2', '#at', '#kpi', '#edstart', '.legend', '#plannote', '#tinfo', '#list', '#f2'].forEach(q => { const el = $('vChef').querySelector(q); el.classList.add('noed'); if (['days2', 'at', 'list', 'f2'].includes(el.id)) el.previousElementSibling.classList.add('noed'); });
+const edRoom = () => ed.lay.rooms.find(r => r.id === rm);
+function edStart() {
+  ed = { lay: JSON.parse(JSON.stringify(LAY)), sel: null };
+  ed.lay.tables.forEach(t => { if (!t.fix) t.s = seats(t.id); }); ed.lay.rooms.forEach(r => { if (r.whole) r.cap = seats(unitOf(r.id)); });
+  sel = null; $('vChef').classList.add('editing'); render(); edPanel();
+}
+function edStop() { ed = null; drag = null; $('vChef').classList.remove('editing'); $('ed').hidden = true; render(); }
+function drawEd() {
+  const room = edRoom(); let out = '';
+  if (room && room.only) out = `<rect x="60" y="300" width="1060" height="220" rx="14" fill="var(--tab)"/><text x="590" y="380">${esc(room.name)}</text><text class="sub" x="590" y="440">wird nur komplett gebucht · bis ${room.cap || 0} Personen</text>`;
+  else ed.lay.tables.forEach((t, i) => {
+    if (t.r !== rm) return;
+    const on = ed.sel === t, cx = t.x + t.w / 2, cy = t.y + t.h / 2, two = t.h >= 70 && t.w >= 120, sub = t.fix ? 'Stammtisch' : t.s ? t.s + ' Pl.' : 'kein Tisch';
+    out += `<g data-i="${i}" tabindex="0" role="button" aria-label="Tisch ${esc(t.id)}"><rect x="${t.x}" y="${t.y}" width="${t.w}" height="${t.h}" rx="8" fill="${t.fix ? 'var(--mid)' : t.s ? 'var(--tab)' : 'transparent'}" stroke="${on ? 'var(--ink)' : t.s || t.fix ? 'none' : 'currentColor'}" stroke-width="${on ? 6 : 2}" stroke-dasharray="${!on && !t.s && !t.fix ? '8 6' : ''}"/><text x="${cx}" y="${two ? cy - 14 : cy}" fill="${t.fix ? '#fff' : 'currentColor'}">${esc(t.id)}</text>${two ? `<text class="sub" x="${cx}" y="${cy + 20}" fill="${t.fix ? '#fff' : 'currentColor'}">${sub}</text>` : ''}</g>`;
+  });
+  if (ed.sel && ed.sel.r === rm && !(room && room.only)) { const t = ed.sel; out += `<rect data-h="1" x="${t.x + t.w - 26}" y="${t.y + t.h - 26}" width="36" height="36" rx="6" fill="var(--ink)" style="cursor:nwse-resize"/>`; }
+  $('plan').innerHTML = out;
+}
+function edPanel() {
+  if (!ed) return;
+  const room = edRoom(), t = ed.sel && ed.sel.r === rm ? ed.sel : null, ck = (id, on, txt) => `<label class="ck"><input type="checkbox" id="${id}"${on ? ' checked' : ''}>${txt}</label>`;
+  $('ed').hidden = false;
+  $('ed').innerHTML = `<p class="note">Tisch antippen und ziehen, um ihn zu verschieben. Am schwarzen Eck unten rechts ziehen ändert die Größe. Erst „Raumplan speichern“ übernimmt die Änderungen.</p>
+<div class="box"><h3>Tisch</h3>${room.only ? '<p class="note">Dieser Raum wird nur komplett gebucht und hat keine einzelnen Tische.</p>' : t ? `<div class="f"><label>Nummer oder Name<input id="et-id" maxlength="12" value="${esc(t.id)}"></label><label>Plätze<input id="et-s" type="number" min="0" max="200" value="${t.s}"${t.fix ? ' disabled' : ''}></label><label>Breite<input id="et-w" type="number" min="40" max="${PW}" step="10" value="${t.w}"></label><label>Höhe<input id="et-h" type="number" min="40" max="${PH}" step="10" value="${t.h}"></label></div>
+${ck('et-fix', t.fix, 'Stammtisch: wird grau angezeigt und nie reserviert')}<p class="note">0 Plätze = nicht reservierbar, z. B. für die Theke.</p>` : '<p class="note">Kein Tisch gewählt.</p>'}
+<div class="copy">${room.only ? '' : '<button type="button" class="bbtn" id="et-add">+ Tisch</button>'}${t ? '<button type="button" class="bbtn" id="et-copy">Kopieren</button><button type="button" class="bbtn" id="et-del">Tisch löschen</button>' : ''}</div></div>
+<div class="box"><h3>Raum</h3><div class="f"><label>Name<input id="er-name" maxlength="40" value="${esc(room.name)}"></label>${room.whole ? `<label>Personen im ganzen Raum<input id="er-cap" type="number" min="0" max="500" value="${room.cap || 0}"></label>` : ''}</div>
+${ck('er-whole', room.whole, 'Der ganze Raum kann gebucht werden, z. B. für Feiern')}${room.whole ? ck('er-req', room.req, 'Buchung des ganzen Raums läuft als Anfrage, die ihr annehmt') + ck('er-only', room.only, 'Nur komplett buchbar, keine einzelnen Tische (z. B. Kegelbahn)') : ''}
+${room.only && ed.lay.tables.some(x => x.r === rm) ? '<p class="note">Die Tische dieses Raums werden beim Speichern entfernt.</p>' : ''}
+<div class="copy"><button type="button" class="bbtn" id="er-add">+ Raum</button>${ed.lay.rooms.length > 1 ? '<button type="button" class="bbtn" id="er-del">Raum löschen</button>' : ''}</div></div>
+<p class="ok warn" id="ed-err" role="alert" hidden></p>
+<div class="copy"><button type="button" class="bbtn pri" id="ed-save">Raumplan speichern</button><button type="button" class="bbtn" id="ed-cancel">Abbrechen</button></div>`;
+}
+const edNewId = () => { const used = new Set(ed.lay.tables.map(t => t.id.toLowerCase())); let n = Math.max(0, ...ed.lay.tables.map(t => /^\d+$/.test(t.id) ? +t.id : 0)) + 1; while (used.has(String(n))) n++; return String(n); };
+const edFree = (w, h) => { const L = ed.lay.tables.filter(t => t.r === rm); for (let y = 40; y + h <= PH; y += 20) for (let x = 40; x + w <= PW; x += 20) if (!L.some(t => x < t.x + t.w + 20 && x + w + 20 > t.x && y < t.y + t.h + 20 && y + h + 20 > t.y)) return [x, y]; return [40, 40]; };
+function edAdd(src) {
+  const w = src ? src.w : 180, h = src ? src.h : 100, [x, y] = edFree(w, h);
+  const t = { id: edNewId(), r: rm, x, y, w, h, s: src ? src.s : 4 }; ed.lay.tables.push(t); ed.sel = t; render(); edPanel(); const f = $('et-id'); if (f) f.select();
+}
+$('ed').addEventListener('input', e => {
+  if (!ed) return; const id = e.target.id, v = e.target.value, t = ed.sel, room = edRoom(), n = Math.round(+v) || 0;
+  if (id === 'et-id' && t) t.id = v.slice(0, 12);
+  if (id === 'et-s' && t) t.s = clamp(n, 0, 200);
+  if (id === 'et-w' && t) { t.w = clamp(n, 40, PW); t.x = clamp(t.x, 0, PW - t.w); }
+  if (id === 'et-h' && t) { t.h = clamp(n, 40, PH); t.y = clamp(t.y, 0, PH - t.h); }
+  if (id === 'er-name') room.name = v.slice(0, 40);
+  if (id === 'er-cap') room.cap = clamp(n, 0, 500);
+  if (e.target.type !== 'checkbox') render();
+});
+$('ed').addEventListener('change', e => {
+  if (!ed || e.target.type !== 'checkbox') return; const id = e.target.id, on = e.target.checked, t = ed.sel, room = edRoom();
+  if (id === 'et-fix' && t) { if (on) { t.fix = 1; t.s = 0; } else { delete t.fix; t.s = 4; } }
+  if (id === 'er-whole') { if (on) { room.whole = 1; room.cap = room.cap || 20; room.req = 1; } else { delete room.whole; delete room.req; delete room.only; delete room.cap; } }
+  if (id === 'er-req') { if (on) room.req = 1; else delete room.req; }
+  if (id === 'er-only') { if (on) { room.only = 1; ed.sel = null; } else delete room.only; }
+  render(); edPanel();
+});
+$('ed').addEventListener('click', e => {
+  if (!ed) return; const id = e.target.id, room = edRoom();
+  if (id === 'et-add') edAdd();
+  if (id === 'et-copy' && ed.sel) edAdd(ed.sel);
+  if (id === 'et-del' && ed.sel) { ed.lay.tables = ed.lay.tables.filter(t => t !== ed.sel); ed.sel = null; render(); edPanel(); }
+  if (id === 'er-add') { let n = 1; while (ed.lay.rooms.some(r => r.id === 'R' + n)) n++; ed.lay.rooms.push({ id: 'R' + n, name: 'Neuer Raum' }); rm = 'R' + n; ed.sel = null; render(); edPanel(); $('er-name').select(); }
+  if (id === 'er-del' && ed.lay.rooms.length > 1) { if (!confirm(`Raum „${room.name}“ mit allen Tischen aus dem Plan löschen?`)) return; ed.lay.tables = ed.lay.tables.filter(t => t.r !== rm); ed.lay.rooms = ed.lay.rooms.filter(r => r !== room); rm = ed.lay.rooms[0].id; ed.sel = null; render(); edPanel(); }
+  if (id === 'ed-cancel') edStop();
+  if (id === 'ed-save') edSave();
+});
+function edSave() {
+  const err = m => { const el = $('ed-err'); el.hidden = false; el.textContent = m; };
+  const d = JSON.parse(JSON.stringify(ed.lay));
+  d.tables = d.tables.filter(t => !(d.rooms.find(r => r.id === t.r) || {}).only);
+  d.tables.forEach(t => { t.id = String(t.id).trim(); if (t.fix) t.s = 0; });
+  d.rooms.forEach(r => { r.name = r.name.trim(); });
+  if (d.rooms.some(r => !r.name)) return err('Jeder Raum braucht einen Namen.');
+  if (d.tables.some(t => !t.id)) return err('Jeder Tisch braucht eine Nummer oder einen Namen.');
+  const ids = d.tables.map(t => t.id.toLowerCase()), dup = ids.find((x, i) => ids.indexOf(x) !== i);
+  if (dup) return err(`Die Tischnummer „${dup}“ gibt es doppelt. Jede Nummer darf nur einmal vorkommen, auch über mehrere Räume.`);
+  const L = cleanLayout(d);
+  if (!L || L.tables.length !== d.tables.length || L.rooms.length !== d.rooms.length) return err('Bitte die Namen prüfen: Punkt, Schrägstrich, Stern und eckige Klammern sind nicht erlaubt.');
+  if (!L.tables.some(t => t.s > 0 && !t.fix) && !L.rooms.some(r => r.whole && r.cap > 0)) return err('Es braucht mindestens einen reservierbaren Tisch oder Raum.');
+  const st = {}; L.tables.forEach(t => { st[t.id] = t.s; }); L.rooms.forEach(r => { if (r.whole) st[unitOf(r.id)] = r.cap; });
+  LAY = L; C = cleanCfg({ ...C, seats: st }, LAY);
+  updateDoc(doc(db, 'tenants', tid), { layout: JSON.parse(JSON.stringify(LAY)), cfg: JSON.parse(JSON.stringify(C)) }).catch(fail);
+  ed = null; drag = null; $('vChef').classList.remove('editing'); $('ed').hidden = true; rebuild(); drawCfg(); render(); toast('Raumplan gespeichert.');
+}
+$('edstart').onclick = edStart;
+const svgPt = e => new DOMPoint(e.clientX, e.clientY).matrixTransform($('plan').getScreenCTM().inverse());
+$('plan').addEventListener('pointerdown', e => {
+  if (!ed) return; const h = e.target.closest('[data-h]'), g = e.target.closest('[data-i]');
+  if (!g && !h) { if (ed.sel) { ed.sel = null; drawEd(); edPanel(); } return; }
+  const t = h ? ed.sel : ed.lay.tables[+g.dataset.i]; if (!t) return;
+  const p = svgPt(e), changed = ed.sel !== t; ed.sel = t;
+  drag = { t, size: !!h, dx: p.x - t.x, dy: p.y - t.y, ox: p.x, oy: p.y, w: t.w, h: t.h };
+  try { $('plan').setPointerCapture(e.pointerId); } catch (x) {}
+  e.preventDefault(); drawEd(); if (changed) edPanel();
+});
+$('plan').addEventListener('pointermove', e => {
+  if (!ed || !drag) return; const p = svgPt(e), t = drag.t;
+  if (drag.size) { t.w = clamp(snapG(drag.w + p.x - drag.ox), 40, PW - t.x); t.h = clamp(snapG(drag.h + p.y - drag.oy), 40, PH - t.y); }
+  else { t.x = clamp(snapG(p.x - drag.dx), 0, PW - t.w); t.y = clamp(snapG(p.y - drag.dy), 0, PH - t.h); }
+  drawEd();
+});
+const dragEnd = () => { if (!drag) return; drag = null; if (ed && !$('ed').contains(document.activeElement)) edPanel(); else if (ed && ed.sel) { if ($('et-w')) $('et-w').value = ed.sel.w; if ($('et-h')) $('et-h').value = ed.sel.h; } };
+$('plan').addEventListener('pointerup', dragEnd); $('plan').addEventListener('pointercancel', dragEnd);
+
 // ---- Klicks ----
 document.addEventListener('click', e => {
   const q = s => e.target.closest(s);
   const d = q('[data-d]'), x = q('[data-x]'), a = q('[data-a]'), g = q('[data-tb]'), r = q('[data-rm]');
   if (d) { day = d.dataset.d; at = at0(); render(); }
   if (a) { at = a.dataset.a; render(); }
-  if (r) { rm = r.dataset.rm; sel = null; render(); }
+  if (r) { rm = r.dataset.rm; sel = null; render(); if (ed) { ed.sel = null; edPanel(); } }
   if (g) { sel = sel === g.dataset.tb ? null : g.dataset.tb; render(); }
   if (x) { const id = x.dataset.x, old = S.b.find(b => String(b.id) === id); S.b = S.b.filter(b => String(b.id) !== id); drop('bookings', id); render(); if (old) { undo = () => { S.b.push(old); put('bookings', old); render(); }; toast(`Storniert: ${old.n}, ${old.t} Uhr. Hier tippen zum Rückgängigmachen.`); } }
   const ac = q('[data-acc]'), rj = q('[data-rej]'), ro = q('[data-reo]');
@@ -351,7 +463,7 @@ addEventListener('resize', () => { if (!edit && core && (VIEWS[location.hash] ||
 
 // ---- Anmeldung, Betrieb wählen ----
 const show = id => ['vWait', 'vLogin', 'vPick', 'app'].forEach(k => { $(k).hidden = k !== id; });
-const rebuild = () => { core = makeCore(LAY, C, () => S.b); TABLES = core.TABLES; ROOMS = core.ROOMS; T = core.T; RN = core.RN; if (!RN[rm]) rm = ROOMS[0].id; };
+const rebuild = () => { core = makeCore(LAY, C, () => S.b); TABLES = core.TABLES; ROOMS = core.ROOMS; T = core.T; RN = core.RN; if (!ed && !RN[rm]) rm = ROOMS[0].id; };
 const AUTHERR = { 'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.', 'auth/wrong-password': 'E-Mail oder Passwort stimmt nicht.', 'auth/user-not-found': 'E-Mail oder Passwort stimmt nicht.', 'auth/invalid-email': 'Bitte eine gültige E-Mail-Adresse eingeben.', 'auth/too-many-requests': 'Zu viele Versuche. Bitte kurz warten.', 'auth/network-request-failed': 'Keine Verbindung. Bitte Internet prüfen.' };
 const lmsg = m => { $('lmsg').hidden = !m; $('lmsg').textContent = m || ''; };
 $('fl').addEventListener('submit', async e => {
@@ -364,7 +476,7 @@ $('lforgot').onclick = async () => {
   try { await sendPasswordResetEmail(auth, em); } catch (x) { if (x.code === 'auth/invalid-email' || x.code === 'auth/network-request-failed') { lmsg(AUTHERR[x.code]); return; } }
   lmsg('Falls es ein Konto mit dieser Adresse gibt, ist jetzt eine Mail mit einem Link zum Passwort unterwegs.');
 };
-const leave = () => { unsub.forEach(u => u()); unsub = []; tid = null; core = null; live = []; extra = {}; S.b = []; S.r = []; };
+const leave = () => { if (ed) { ed = null; $('vChef').classList.remove('editing'); $('ed').hidden = true; } unsub.forEach(u => u()); unsub = []; tid = null; core = null; live = []; extra = {}; S.b = []; S.r = []; };
 const logout = async () => { leave(); try { localStorage.removeItem('rb-me'); } catch (e) {} await signOut(auth); };
 $('logout').onclick = logout; $('plogout').onclick = logout;
 $('switch').onclick = () => { leave(); try { localStorage.removeItem('rb-tenant'); } catch (e) {} pick(); };

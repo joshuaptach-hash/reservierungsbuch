@@ -46,6 +46,8 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok((await api('/admin/tenants', { token: chefTok })).status === 403, 'Inhaber darf keine Betriebe verwalten');
   ok((await api('/admin/tenants', {})).status === 401, 'ohne Anmeldung keine Verwaltung');
 
+  await db.doc('tenants/sportheim').set({ cfg: { mail: 'info@sportheim.test' } }, { merge: true });
+  const mailsTo = async to => (await db.collection('mail').where('to', '==', to).get()).docs.map(x => x.data());
   console.log('2 Gäste-Schnittstelle');
   const info = await api('/t/sportheim');
   ok(info.name === 'Sportheim Test' && info.arts.length === 3 && info.arts[0].id === 'tisch', 'Infos für Gäste', info.arts);
@@ -63,14 +65,15 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok((await api(`/t/sportheim/slots?d=${addDays(info.today, 200)}&p=2&art=tisch`)).status === 400, 'zu weit in der Zukunft wird abgelehnt');
   ok((await api('/t/gibtsnicht')).status === 404, 'unbekannter Betrieb');
   const T = sl.slots[Math.min(13, sl.slots.length - 1)].t;
-  const b1 = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 4, art: 'tisch', n: 'Familie Becker', ph: '0171 5550101', msg: 'Kinderstuhl' } });
+  const b1 = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 4, art: 'tisch', n: 'Familie Becker', ph: '0171 5550101', msg: 'Kinderstuhl', em: 'Becker@Test.de' } });
   ok(b1.ok && b1.kind === 'booking', 'Online-Buchung', b1);
   ok((await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 4, art: 'tisch', n: 'X', ph: '0171 5550101' } })).status === 400, 'Name fehlt → abgelehnt');
   ok((await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 4, art: 'tisch', n: 'Ohne Nummer', ph: '12' } })).status === 400, 'Telefon fehlt → abgelehnt');
   ok((await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: '03:00', p: 4, art: 'tisch', n: 'Nachts', ph: '0171 5550101' } })).status === 400, 'Uhrzeit außerhalb → abgelehnt');
   ok((await api('/t/sportheim/book', { method: 'POST', body: { d: closed, t: T, p: 4, art: 'tisch', n: 'Ruhetag', ph: '0171 5550101' } })).status === 400, 'Ruhetag → abgelehnt');
+  ok((await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 2, art: 'tisch', n: 'Falsche Mail', ph: '0171 5550101', em: 'keine-adresse' } })).status === 400, 'ungültige E-Mail → abgelehnt');
   const bot = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 4, art: 'tisch', n: 'Bot', ph: '0171 5550101', website: 'http://spam' } });
-  const rq = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 22, art: 'room-N', n: 'Schneider Bau GmbH', ph: '0681 5550142', occ: 'Firmenfeier', msg: 'Buffet' } });
+  const rq = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 22, art: 'room-N', n: 'Schneider Bau GmbH', ph: '0681 5550142', occ: 'Firmenfeier', msg: 'Buffet', em: 'buero@schneider.test' } });
   ok(rq.ok && rq.kind === 'request', 'Feier im Nebenzimmer wird Anfrage', rq);
   const kb = await api('/t/sportheim/book', { method: 'POST', body: { d: D, t: T, p: 8, art: 'room-K', n: 'Kegelclub', ph: '0681 5550143' } });
   ok(kb.kind === 'booking', 'Kegelbahn direkt gebucht', kb);
@@ -90,6 +93,18 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   await api('/admin/tenants/linde', { method: 'PATCH', token: supTok, body: { active: false } });
   ok((await api('/t/linde')).status === 403, 'pausierter Betrieb nimmt keine Online-Buchungen an');
   await api('/admin/tenants/linde', { method: 'PATCH', token: supTok, body: { active: true } });
+
+  console.log('2b Bestätigungs-Mails');
+  const mb = await until(async () => { const l = await mailsTo('becker@test.de'); return l.length && l[0].state === 'gesendet' ? l : null; }) || [];
+  ok(mb.length === 1 && /^Reservierung bei Sportheim Test am \S+, \d+\.\d+\.\d{4} um/.test(mb[0].subject) && /Hallo Familie Becker,/.test(mb[0].text) && /Ein Tisch am .* für 4 Personen/.test(mb[0].text) && /unter 06800 123/.test(mb[0].text), 'Gast bekommt Bestätigung, Versand gemeldet', mb[0]);
+  ok(mb[0] && mb[0].replyTo === 'info@sportheim.test', 'Antworten gehen an den Betrieb');
+  const ms = await mailsTo('buero@schneider.test');
+  ok(ms.length === 1 && /noch keine feste Buchung/.test(ms[0].text) && /Firmenfeier am/.test(ms[0].text), 'Eingangsbestätigung für Anfrage', ms[0] && ms[0].text);
+  const mi = await mailsTo('info@sportheim.test');
+  ok(mi.some(m => /^Neue Online-Reservierung: Familie Becker, 4 Personen/.test(m.subject) && /E-Mail: becker@test.de/.test(m.text)) && mi.some(m => /^Neue Anfrage: Schneider Bau GmbH, 22 Personen/.test(m.subject)), 'Betrieb wird über neue Buchungen und Anfragen benachrichtigt', mi.map(m => m.subject));
+  const inj = await api('/t/sportheim/book', { method: 'POST', body: { d: addDays(D, 7), t: T, p: 2, art: 'tisch', n: 'Böse\r\nBcc: opfer@test.de', ph: '0171 5550109', em: 'x@test.de' } });
+  const mx = await mailsTo('x@test.de'); ok(inj.ok && mx.length === 1 && !/[\r\n]/.test(mx[0].subject) && !/\nBcc:/.test(mx[0].text), 'Zeilenumbrüche im Namen werden entschärft');
+  ok(await fsGet('mail', chefTok) === 403 && await fsGet('mail') === 403, 'Mail-Ausgang ist für niemanden lesbar');
 
   console.log('3 Zugriffsregeln der Datenbank');
   ok(await fsGet('tenants/sportheim/bookings') === 403, 'ohne Anmeldung keine Reservierungen lesbar');
@@ -140,9 +155,9 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   await gast.click('#again'); await gast.click('[data-art="room-N"]'); await gast.waitForSelector(`#slots [data-t="${T}"]`); await gast.waitForTimeout(300);
   ok(await gast.isVisible('#reqf') && await gast.textContent('#send') === 'Anfrage senden', 'Feier läuft als Anfrage');
   ok(await gast.isDisabled(`#slots [data-t="${T}"]`) === false, 'Anfrage möglich, solange Raum nicht fest vergeben');
-  await gast.click(`#slots [data-t="${sl.slots[2].t}"]`); await gast.fill('#nm', 'Jana K.'); await gast.fill('#ph', '0151 5550199'); await gast.selectOption('#occ', 'Geburtstag');
+  await gast.click(`#slots [data-t="${sl.slots[2].t}"]`); await gast.fill('#nm', 'Jana K.'); await gast.fill('#ph', '0151 5550199'); await gast.fill('#em', 'jana@test.de'); await gast.selectOption('#occ', 'Geburtstag');
   await gast.click('#send'); await gast.waitForSelector('#done:not([hidden])');
-  ok(/Anfrage gesendet/.test(await gast.textContent('#done')), 'Anfrage bestätigt');
+  ok(/Anfrage gesendet/.test(await gast.textContent('#done')) && /Bestätigung ist unterwegs an jana@test.de/.test(await gast.textContent('#done')), 'Anfrage bestätigt, Hinweis auf Mail');
   await chef.waitForFunction(() => document.getElementById('badge').textContent === '2', null, { timeout: 8000 }).catch(() => {});
   ok(await chef.textContent('#badge') === '2', 'Tablet zeigt zweite Anfrage');
 
@@ -185,6 +200,8 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   const cards = await chef.$$eval('#open .card', c => c.map(x => x.innerText.replace(/\s+/g, ' ').slice(0, 60)));
   ok(cards.length === 2 && cards.some(c => /22 PAX Firmenfeier · Schneider Bau GmbH/.test(c)), 'Anfragen mit PAX und Anlass', cards);
   if (process.env.SHOTS) await chef.screenshot({ path: process.env.SHOTS + '/anfragen.png' });
+  ok(/bekommt der Gast automatisch eine Mail an buero@schneider.test/.test(await chef.textContent('#open .card:has-text("Schneider")')), 'Hinweis auf automatische Mail');
+  await chef.fill('#open .card:has-text("Schneider") input[id^="why-"]', 'Buffet ab 19 Uhr ist möglich.');
   await chef.click('#open .card:has-text("Schneider") [data-acc]');
   await chef.waitForFunction(() => document.getElementById('badge').textContent === '1');
   const nz = await until(async () => { const l = (await db.collection('tenants/sportheim/bookings').where('tb', '==', 'room-N').get()).docs.map(x => x.data()); return l.length ? l : null; }) || [];
@@ -195,12 +212,48 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok((await kell.$$('#closed .card')).length === 1, 'erledigte Anfrage auch beim Personal sichtbar');
   await chef.click('#open .card:has-text("Jana") [data-rej]'); await chef.waitForFunction(() => document.getElementById('badge').textContent === '');
   ok(await until(async () => (await db.collection('tenants/sportheim/requests').where('st', '==', 'abgelehnt').get()).size === 1), 'Ablehnen wird gespeichert');
+  const mz = await until(async () => { const l = (await mailsTo('buero@schneider.test')).filter(m => /^Zusage/.test(m.subject)); return l.length ? l : null; }) || [];
+  ok(mz.length === 1 && /angenommen/.test(mz[0].text) && /Buffet ab 19 Uhr ist möglich\./.test(mz[0].text), 'Zusage per Mail mit Nachricht', mz[0] && mz[0].text);
+  const ma = await until(async () => { const l = (await mailsTo('jana@test.de')).filter(m => /nicht annehmen/.test(m.text)); return l.length ? l : null; }) || [];
+  ok(ma.length === 1 && (await mailsTo('jana@test.de')).length === 2, 'Absage per Mail', (await mailsTo('jana@test.de')).map(m => m.subject));
   await chef.evaluate(() => { location.hash = '#plan'; }); await chef.click(`#days2 [data-d="${D}"]`); await chef.click(`#at [data-a="${T}"]`);
   ok(/\d+\/25/.test(await chef.textContent('#kpi')) && (await chef.$$('#rooms .chip')).length === 3, 'Tischplan mit drei Räumen', await chef.textContent('#kpi'));
   await chef.click('#rooms [data-rm="K"]'); ok(/Kegelclub · 8 Pers\./.test(await chef.textContent('#plan')), 'Kegelbahn im Plan belegt');
+  console.log('7b Raumplan bearbeiten');
+  await kell.evaluate(() => { location.hash = '#plan'; }); ok(await kell.isHidden('#edstart'), 'Personal kann den Raumplan nicht bearbeiten');
+  await chef.click('#rooms [data-rm="W"]'); await chef.click('#edstart');
+  ok(await chef.isHidden('#f2') && await chef.isHidden('#kpi') && await chef.isVisible('#ed-save'), 'Bearbeiten blendet den Rest aus');
+  await chef.click('#et-add'); ok(await chef.inputValue('#et-id') === '67', 'neuer Tisch bekommt die nächste Nummer', await chef.inputValue('#et-id'));
+  await chef.fill('#et-id', 'T99'); await chef.fill('#et-s', '5');
+  const lastRect = () => chef.evaluate(() => { const r = [...document.querySelectorAll('#plan g[data-i] rect')].pop(); return [+r.getAttribute('x'), +r.getAttribute('y')]; });
+  const g = chef.locator('#plan g[data-i]').last(); await g.scrollIntoViewIfNeeded(); const bb = await g.boundingBox();
+  const before = await lastRect();
+  await chef.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await chef.mouse.down(); await chef.mouse.move(bb.x + bb.width / 2 + 60, bb.y + bb.height / 2 + 40, { steps: 5 }); await chef.mouse.up();
+  const after = await lastRect();
+  ok(after[0] > before[0] && after[1] > before[1] && after[0] % 10 === 0, 'Tisch lässt sich ziehen und rastet ein', [before, after]);
+  const hb = await chef.locator('#plan [data-h]').boundingBox();
+  await chef.mouse.move(hb.x + 8, hb.y + 8); await chef.mouse.down(); await chef.mouse.move(hb.x + 68, hb.y + 8, { steps: 4 }); await chef.mouse.up();
+  ok(+(await chef.inputValue('#et-w')) > 180, 'Größe lässt sich am Eck ziehen', await chef.inputValue('#et-w'));
+  if (process.env.SHOTS) await chef.screenshot({ path: process.env.SHOTS + '/editor.png', fullPage: true });
+  await chef.click('#ed-save');
+  const lay = await until(async () => { const t = (await db.doc('tenants/sportheim').get()).data(); return t.layout.tables.some(x => x.id === 'T99') ? t : null; }) || { layout: { tables: [] }, cfg: { seats: {} } };
+  const t99 = lay.layout.tables.find(x => x.id === 'T99') || {};
+  ok(t99.s === 5 && t99.x === after[0] && t99.y === after[1] && lay.cfg.seats.T99 === 5 && lay.layout.tables.length === 29, 'Raumplan gespeichert', t99);
+  ok(await chef.isVisible('#f2') && await chef.isHidden('#ed') && (await chef.textContent('#plan')).includes('T99'), 'zurück im Tischplan mit neuem Tisch');
+  await kell.waitForFunction(() => document.getElementById('plan').textContent.includes('T99'), null, { timeout: 8000 }).catch(() => {});
+  ok((await kell.textContent('#plan')).includes('T99'), 'neuer Tisch erscheint auf dem anderen Gerät');
+  await chef.click('#edstart'); await chef.click('#et-add'); await chef.fill('#et-id', 't99'); await chef.click('#ed-save');
+  ok(/gibt es doppelt/.test(await chef.textContent('#ed-err')), 'doppelte Tischnummer wird abgelehnt'); await chef.click('#ed-cancel');
+  ok((await db.doc('tenants/sportheim').get()).data().layout.tables.length === 29, 'Abbrechen ändert nichts');
+  await chef.click('#edstart'); await chef.click('#er-add'); await chef.fill('#er-name', 'Saal'); await chef.check('#er-whole'); await chef.fill('#er-cap', '50'); await chef.click('#et-add'); await chef.click('#ed-save');
+  const arts = await until(async () => { const i = await api('/t/sportheim'); return i.arts.length === 4 ? i.arts : null; }) || [];
+  ok(arts.some(a => a.label === 'Saal' && a.req === 1 && a.max === 50), 'neuer Raum ist für Gäste als Anfrage buchbar', arts);
+  ok((await chef.$$('#rooms .chip')).length === 4, 'vier Räume im Tischplan');
+  ok(await patch('tenants/sportheim', kellTok, { layout: { mapValue: { fields: {} } } }, ['layout']) === 403, 'Personal darf den Raumplan auch technisch nicht ändern');
+
   await chef.evaluate(() => { location.hash = '#einstellungen'; }); await chef.fill('#st-66', '2'); await chef.fill('#rq', '12'); await chef.click('#f3 button[type=submit]');
   await chef.waitForSelector('#saved:not([hidden])');
-  const cfg = await until(async () => { const c = (await db.doc('tenants/sportheim').get()).data().cfg; return c.reqMin === 12 ? c : null; }) || {seats:{}}; ok(cfg.seats['66'] === 2 && cfg.reqMin === 12, 'Einstellungen gespeichert', [cfg.seats['66'], cfg.reqMin]);
+  const cfg = await until(async () => { const c = (await db.doc('tenants/sportheim').get()).data().cfg; return c.reqMin === 12 ? c : null; }) || {seats:{}}; ok(cfg.seats['66'] === 2 && cfg.reqMin === 12 && cfg.mail === 'info@sportheim.test' && cfg.seats.T99 === 5, 'Einstellungen gespeichert', [cfg.seats['66'], cfg.reqMin, cfg.mail]);
   ok((await api('/t/sportheim')).reqFrom === 11, 'Anfrage-Grenze für Gäste: größter Tisch + 1', (await api('/t/sportheim')).reqFrom);
   // Mitarbeiter entfernen sperrt sofort
   await chef.click('#members [data-rm-mem]'); await chef.waitForFunction(() => document.querySelectorAll('#members .mem').length === 1);
