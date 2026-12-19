@@ -23,7 +23,7 @@ const MAIL_FROM = defineString('MAIL_FROM', { default: '' });
 
 const HORIZON = 60;      // so viele Tage im Voraus kann online gebucht werden
 const LEAD = 30;         // Minuten Vorlauf für Online-Buchungen am selben Tag
-const PER_HOUR = 6;      // Online-Buchungen pro Stunde, Betrieb und Anschluss
+const PER_HOUR = 10;      // Online-Buchungen pro Stunde, Betrieb und Anschluss
 const RESERVED = ['api', 'app', 'r', 'admin', 'www', 'login', 'static', 'assets'];
 
 class Err extends Error { constructor(status, code, msg) { super(msg); this.status = status; this.code = code; } }

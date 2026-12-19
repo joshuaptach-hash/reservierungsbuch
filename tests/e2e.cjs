@@ -87,9 +87,9 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   const docs = (await db.collection('tenants/sportheim/bookings').get()).docs.map(x => x.data());
   ok(docs.filter(b => b.t === T2).length === 2 && new Set(docs.filter(b => b.t === T2).map(b => b.tb)).size === 2, 'zwei verschiedene Tische vergeben');
   ok(!docs.some(b => b.n === 'Bot'), 'Bot-Eintrag wurde nicht gespeichert', bot);
-  // Bremse: mehr als 6 Buchungen pro Stunde vom selben Anschluss
-  const many = []; for (let i = 0; i < 8; i++) many.push((await api('/t/sportheim/book', { method: 'POST', ip: '10.9.9.9', body: { d: addDays(D, 7), t: T, p: 2, art: 'tisch', n: 'Viel ' + i, ph: '0171 55503' + i } })).status);
-  ok(many.slice(0, 6).every(s => s === 200) && many[6] === 429 && many[7] === 429, 'Bremse gegen Massen-Buchungen', many);
+  // Bremse: mehr als 10 Buchungen pro Stunde vom selben Anschluss
+  const many = []; for (let i = 0; i < 12; i++) many.push((await api('/t/sportheim/book', { method: 'POST', ip: '10.9.9.9', body: { d: addDays(D, 7), t: T, p: 2, art: 'tisch', n: 'Viel ' + i, ph: '0171 55503' + i } })).status);
+  ok(many.slice(0, 10).every(s => s === 200) && many[10] === 429 && many[11] === 429, 'Bremse gegen Massen-Buchungen', many);
   await api('/admin/tenants/linde', { method: 'PATCH', token: supTok, body: { active: false } });
   ok((await api('/t/linde')).status === 403, 'pausierter Betrieb nimmt keine Online-Buchungen an');
   await api('/admin/tenants/linde', { method: 'PATCH', token: supTok, body: { active: true } });
