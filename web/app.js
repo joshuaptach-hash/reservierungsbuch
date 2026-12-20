@@ -171,7 +171,7 @@ function renderBook(force) {
   const line = b => {
     if (edit && ((edit.id === 'new' && b === null) || (b && String(b.id) === edit.id))) return editRow(b);
     const src = b.s === 'Online' ? 'online' : b.s === 'Anfrage' ? 'Anfrage' : '';
-    return `<tr class="ln${b.a ? ' arr' : ''}" tabindex="0" data-e="${esc(b.id)}"><td>${esc(b.t)}${b.a ? '<span class="da">da</span>' : ''}</td><td>${esc(tbText(b))}</td><td>${esc(b.n)}</td><td class="c">${b.p}</td><td>${esc(b.ph || '')}</td><td>${esc(b.msg || '')}${src ? `<span class="src">${src}</span>` : ''}</td></tr>`;
+    return `<tr class="ln${b.a ? ' arr' : ''}" tabindex="0" data-e="${esc(b.id)}"><td>${esc(b.t)}${b.a ? '<span class="da">da</span>' : ''}</td><td${isRoom(b.tb) ? ' class="rm"' : ''}>${esc(tbText(b))}</td><td>${esc(b.n)}</td><td class="c">${b.p}</td><td>${esc(b.ph || '')}</td><td>${esc(b.msg || '')}${src ? `<span class="src">${src}</span>` : ''}</td></tr>`;
   };
   const rows = entries.map(line).join('') + (L.length || edit ? '' : `<tr class="empty"><td colspan="6">${closed ? 'Ruhetag. ' : ''}Noch keine Reservierungen für diesen Tag.</td></tr>`) + (edit && edit.id === 'new' ? '' : `<tr class="ln add" tabindex="0" data-new="1"><td colspan="6">+ Reservierung eintragen</td></tr>`);
   $('leafL').innerHTML = `<div class="lhead"><div><div class="bdate">${WDL[x.getDay()]}, ${x.getDate()}. ${MON[x.getMonth()]} ${x.getFullYear()}</div><div class="bsub">${esc(sub)}</div><div class="kp"><div><b>${L.length}</b><span>Reservierungen</span></div><div><b>${g}</b><span>Gäste</span></div><div><b>${here}</b><span>schon da</span></div></div></div>${calHTML(x)}</div>
