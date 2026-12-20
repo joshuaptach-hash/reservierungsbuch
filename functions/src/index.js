@@ -190,6 +190,22 @@ async function deviceLink(slug, tenantName) {
   return { key: slug + '.' + secret };
 }
 
+// Testcodes: acht Zeichen, die man auf der Anmeldeseite eintippt. Der Code ist zugleich das Passwort
+// eines eigenen Kontos; die Kontoadresse ergibt sich aus dem Hash, damit man sie nicht raten kann.
+const CODEABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const codeEmail = code => `code.${createHash('sha256').update(code).digest('hex').slice(0, 24)}@${process.env.GCLOUD_PROJECT || 'demo-resbuch'}.firebaseapp.com`;
+async function makeCode(slug, tenantName, label) {
+  const col = db.collection(`tenants/${slug}/members`);
+  if ((await col.where('code', '==', true).get()).size >= 20) throw bad('Mehr als 20 Testcodes gehen nicht. Bitte erst alte entfernen.');
+  const rnd = randomBytes(8); let code = ''; for (let i = 0; i < 8; i++) code += CODEABC[rnd[i] % CODEABC.length];
+  const email = codeEmail(code), user = await getAuth().createUser({ email, password: code });
+  const batch = db.batch();
+  batch.set(col.doc(user.uid), { uid: user.uid, email, role: 'staff', code: true, label: str(label, 40) || 'Testcode', added: Date.now() });
+  batch.set(db.doc('users/' + user.uid), { email, tenants: { [slug]: { role: 'staff', name: tenantName } } }, { merge: true });
+  await batch.commit();
+  return { code: code.slice(0, 4) + '-' + code.slice(4) };
+}
+
 async function removeMember(slug, uid) {
   const col = db.collection(`tenants/${slug}/members`), sn = await col.doc(uid).get();
   if (!sn.exists) return { ok: true };
@@ -198,6 +214,7 @@ async function removeMember(slug, uid) {
   batch.delete(col.doc(uid));
   batch.set(db.doc('users/' + uid), { tenants: { [slug]: FieldValue.delete() } }, { merge: true });
   await batch.commit();
+  if (sn.data().code) { await db.doc('users/' + uid).delete(); await getAuth().deleteUser(uid).catch(() => {}); }
   return { ok: true };
 }
 
@@ -236,6 +253,11 @@ async function route(req) {
     const me = await whoAmI(req), tn = await loadTenant(p[1], { mustBeActive: false });
     await needOwner(me, tn.slug);
     return deviceLink(tn.slug, tn.name);
+  }
+  if (p[0] === 't' && p[2] === 'codes' && m === 'POST') {
+    const me = await whoAmI(req), tn = await loadTenant(p[1], { mustBeActive: false });
+    await needOwner(me, tn.slug);
+    return makeCode(tn.slug, tn.name, (req.body || {}).label);
   }
   if (p[0] === 'admin' && p[1] === 'tenants') {
     const me = await whoAmI(req); needSuper(me);

@@ -476,6 +476,16 @@ $('lforgot').onclick = async () => {
   try { await sendPasswordResetEmail(auth, em); } catch (x) { if (x.code === 'auth/invalid-email' || x.code === 'auth/network-request-failed') { lmsg(AUTHERR[x.code]); return; } }
   lmsg('Falls es ein Konto mit dieser Adresse gibt, ist jetzt eine Mail mit einem Link zum Passwort unterwegs.');
 };
+$('fc').onsubmit = async e => {
+  e.preventDefault(); lmsg(''); $('cgo').disabled = true;
+  const code = $('lcode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  try {
+    if (code.length !== 8) throw 0;
+    const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
+    await signInWithEmailAndPassword(auth, `code.${h}@${LOCAL ? 'demo-resbuch.firebaseapp.com' : firebaseConfig.authDomain}`, code);
+  } catch (x) { lmsg(x && x.code === 'auth/too-many-requests' ? 'Zu viele Versuche. Bitte später noch einmal.' : x && x.code === 'auth/network-request-failed' ? 'Keine Verbindung. Bitte Internet prüfen.' : 'Diesen Testcode gibt es nicht.'); }
+  $('cgo').disabled = false;
+};
 const leave = () => { if (ed) { ed = null; $('vChef').classList.remove('editing'); $('ed').hidden = true; } unsub.forEach(u => u()); unsub = []; tid = null; core = null; live = []; extra = {}; S.b = []; S.r = []; };
 const logout = async () => { leave(); try { localStorage.removeItem('rb-me'); } catch (e) {} await signOut(auth); };
 $('logout').onclick = logout; $('plogout').onclick = logout;
@@ -521,7 +531,7 @@ function enter(slug) {
   try { localStorage.setItem('rb-tenant', slug); } catch (e) {}
   const now = new Date(); now.setDate(now.getDate() - 14); FROM = ymd(now);
   let first = true, gotB = false, gotR = false;
-  $('tname').textContent = (me.tenants[slug] || {}).name || slug; $('whoami').textContent = me.email; $('switch').hidden = Object.keys(me.tenants).length < 2 && !me.super;
+  $('tname').textContent = (me.tenants[slug] || {}).name || slug; $('whoami').textContent = /^geraet\./.test(me.email) ? 'Gerät mit Zugangslink' : /^code\./.test(me.email) ? 'Gerät mit Testcode' : me.email; $('switch').hidden = Object.keys(me.tenants).length < 2 && !me.super;
   $('glink').value = `${location.origin}/r/${slug}`; $('gopen').href = `/r/${slug}`;
   $('gembed').value = `<iframe src="${location.origin}/r/${slug}?embed=1" style="width:100%;max-width:680px;height:1500px;border:0" title="Tisch reservieren"></iframe>`;
   status('Verbinde …'); show('vWait');
@@ -540,7 +550,7 @@ function enter(slug) {
     }, () => {}));
     if (role === 'owner') unsub.push(onSnapshot(col('members'), sn => {
       const L = sn.docs.map(x => x.data()).sort((a, b) => String(a.email).localeCompare(String(b.email)));
-      $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.device ? 'Tablets und Handys mit Zugangslink' : m.email)}</b><small>${m.device ? 'Geräte-Zugang über Link' : m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
+      $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.device ? 'Tablets und Handys mit Zugangslink' : m.code ? m.label || 'Testcode' : m.email)}</b><small>${m.device ? 'Geräte-Zugang über Link' : m.code ? 'Zugang mit Testcode' : m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
     }, () => {}));
   };
   unsub.push(onSnapshot(doc(db, 'tenants', slug), sn => {
@@ -561,6 +571,11 @@ $('fm').addEventListener('submit', async e => {
   catch (x) { m.textContent = x.message; }
 });
 const devUrl = key => location.origin + '/app#z=' + key;
+$('fcode').onsubmit = async e => {
+  e.preventDefault(); const m = $('cmsg'); m.hidden = true;
+  try { const r = await api(`/t/${tid}/codes`, { method: 'POST', body: { label: $('clabel').value } }); $('clabel').value = ''; m.className = 'ok'; m.innerHTML = `Neuer Testcode: <b class="tcode">${esc(r.code)}</b> Bitte jetzt aufschreiben, er wird nicht noch einmal angezeigt.`; m.hidden = false; }
+  catch (x) { m.className = 'ok warn'; m.textContent = x.message || 'Das hat nicht geklappt.'; m.hidden = false; }
+};
 $('dmake').onclick = async () => {
   const m = $('dmsg'); m.hidden = true;
   try { const r = await api(`/t/${tid}/device`, { method: 'POST' }); $('dlink').value = devUrl(r.key); $('dbox').hidden = false; $('dlink').select(); }

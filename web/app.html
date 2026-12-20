@@ -205,6 +205,9 @@ nav .sm{display:inline}
 .gate h1{font-size:34px;margin-bottom:6px}
 .gate .sub{color:var(--mid);margin:0 0 18px}
 .gate .link{display:block;margin-top:10px}
+#fc{margin-top:26px;padding-top:18px;border-top:1px solid var(--line,#ddd)}
+#lcode{text-transform:uppercase;letter-spacing:.12em;font-family:ui-monospace,Menlo,Consolas,monospace}
+.tcode{font:700 20px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em;margin:0 6px;user-select:all}
 .pick{display:block;width:100%;text-align:left;min-height:60px;border:2px solid var(--ink);border-radius:12px;background:var(--bg);color:var(--ink);font:700 18px system-ui,Roboto,sans-serif;padding:12px 16px;margin:8px 0;cursor:pointer}
 .pick small{display:block;font-weight:400;font-size:14px;color:var(--mid)}
 .copy{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
@@ -240,6 +243,10 @@ nav .sm{display:inline}
 <button class="go" type="submit" id="lgo">Anmelden</button>
 <button type="button" class="link" id="lforgot">Passwort vergessen oder noch keins?</button>
 <p class="ok warn" id="lmsg" role="alert" hidden></p>
+</form>
+<form id="fc">
+<label for="lcode">Oder mit Testcode</label><input id="lcode" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="z. B. ABCD-2345">
+<button class="go" type="submit" id="cgo">Mit Code öffnen</button>
 </form>
 </section>
 
@@ -342,6 +349,10 @@ nav .sm{display:inline}
 <button type="button" class="bbtn" id="dmake">Zugangslink erzeugen</button>
 <div class="copy" id="dbox" hidden><input id="dlink" readonly aria-label="Zugangslink für Geräte"><button type="button" class="bbtn" id="dcopy">Kopieren</button></div>
 <p class="ok" id="dmsg" hidden></p>
+<h2>Testcodes</h2>
+<p class="note">Ein Testcode wird auf der Anmeldeseite eingetippt und öffnet das Buch ohne E-Mail und Passwort, mit den Rechten des Personals. Der Code wird nur einmal angezeigt, also gleich aufschreiben. Jeder Code steht oben in der Liste und lässt sich dort einzeln entfernen.</p>
+<form id="fcode" class="copy"><input id="clabel" maxlength="40" placeholder="Für wen? z. B. Tablet Theke" aria-label="Bezeichnung des Testcodes"><button class="bbtn" type="submit">Testcode erzeugen</button></form>
+<p class="ok" id="cmsg" hidden></p>
 </div>
 <h2>Konto</h2>
 <p>Angemeldet als <b id="whoami"></b></p>
