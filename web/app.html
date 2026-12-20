@@ -337,6 +337,11 @@ nav .sm{display:inline}
 <div id="members"></div>
 <form id="fm" class="copy"><input id="memail" type="email" required placeholder="E-Mail-Adresse" aria-label="E-Mail-Adresse"><select id="mrole" aria-label="Rolle"><option value="staff">Personal</option><option value="owner">Inhaber</option></select><button class="bbtn pri" type="submit">Hinzufügen</button></form>
 <p class="ok" id="mmsg" hidden></p>
+<h2>Geräte ohne Passwort</h2>
+<p class="note">Mit einem Zugangslink öffnet sich das Buch auf einem Tablet oder Handy ohne Anmeldung, und das Gerät bleibt angemeldet. Wer den Link hat, kann Reservierungen sehen, eintragen und Anfragen bearbeiten, aber keine Einstellungen ändern. Gib ihn deshalb nur an eigene Geräte. Ein neuer Link macht den alten ungültig und meldet die Geräte, die ihn benutzt haben, innerhalb etwa einer Stunde ab.</p>
+<button type="button" class="bbtn" id="dmake">Zugangslink erzeugen</button>
+<div class="copy" id="dbox" hidden><input id="dlink" readonly aria-label="Zugangslink für Geräte"><button type="button" class="bbtn" id="dcopy">Kopieren</button></div>
+<p class="ok" id="dmsg" hidden></p>
 </div>
 <h2>Konto</h2>
 <p>Angemeldet als <b id="whoami"></b></p>

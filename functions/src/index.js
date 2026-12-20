@@ -176,6 +176,20 @@ async function addMember(slug, tenantName, emailRaw, role) {
   return { uid: user.uid, email, role, isNew, link };
 }
 
+// Zugangslink für Geräte: ein eigenes Konto je Betrieb mit der Rolle Personal. Der geheime Teil des Links ist dessen Passwort,
+// gespeichert wird er nirgends im Klartext. Ein neuer Link ersetzt das Passwort und sperrt damit den alten aus.
+const deviceEmail = slug => `geraet.${slug}@${process.env.GCLOUD_PROJECT || 'demo-resbuch'}.firebaseapp.com`;
+async function deviceLink(slug, tenantName) {
+  const email = deviceEmail(slug), secret = randomBytes(24).toString('base64url');
+  let user = null; try { user = await getAuth().getUserByEmail(email); } catch (e) { user = null; }
+  if (user) await getAuth().updateUser(user.uid, { password: secret }); else user = await getAuth().createUser({ email, password: secret });
+  const batch = db.batch();
+  batch.set(db.doc(`tenants/${slug}/members/${user.uid}`), { uid: user.uid, email, role: 'staff', device: true, added: Date.now() });
+  batch.set(db.doc('users/' + user.uid), { email, tenants: { [slug]: { role: 'staff', name: tenantName } } }, { merge: true });
+  await batch.commit();
+  return { key: slug + '.' + secret };
+}
+
 async function removeMember(slug, uid) {
   const col = db.collection(`tenants/${slug}/members`), sn = await col.doc(uid).get();
   if (!sn.exists) return { ok: true };
@@ -217,6 +231,11 @@ async function route(req) {
     await needOwner(me, tn.slug);
     if (m === 'POST') return addMember(tn.slug, tn.name, (req.body || {}).email, (req.body || {}).role || 'staff');
     if (m === 'DELETE' && p[3]) return removeMember(tn.slug, p[3]);
+  }
+  if (p[0] === 't' && p[2] === 'device' && m === 'POST') {
+    const me = await whoAmI(req), tn = await loadTenant(p[1], { mustBeActive: false });
+    await needOwner(me, tn.slug);
+    return deviceLink(tn.slug, tn.name);
   }
   if (p[0] === 'admin' && p[1] === 'tenants') {
     const me = await whoAmI(req); needSuper(me);

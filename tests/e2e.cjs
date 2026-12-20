@@ -271,6 +271,25 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(/stimmt nicht/.test(await chef.textContent('#lmsg')), 'falsches Passwort wird gemeldet');
 
   if (process.env.SHOTS) await chef.screenshot({ path: process.env.SHOTS + '/login.png' });
+  console.log('9 Zugangslink für Geräte ohne Passwort');
+  ok((await api('/t/sportheim/device', { method: 'POST', token: await signIn('kellner@test.de', 'kellner123') })).status === 403, 'Personal darf keinen Zugangslink erzeugen');
+  ok((await api('/t/sportheim/device', { method: 'POST' })).status === 401, 'ohne Anmeldung kein Zugangslink');
+  const dv1 = await api('/t/sportheim/device', { method: 'POST', token: await signIn('chefin@test.de', 'chefin123') });
+  ok(/^sportheim\.[\w-]{20,}$/.test(dv1.key || ''), 'Inhaberin bekommt einen Zugangslink', dv1);
+  const tab = await ctx(1005, 600);
+  await tab.goto(BASE + '/app#z=' + dv1.key); await tab.waitForSelector('#app:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok(await tab.isVisible('#app') && !/z=/.test(tab.url()), 'Gerät ist ohne Passwort im Buch, Schlüssel steht nicht mehr in der Adresse', tab.url());
+  await tab.evaluate(() => { location.hash = '#einstellungen'; }); await tab.waitForTimeout(400);
+  ok(await tab.isHidden('#team') && await tab.isVisible('#staffnote'), 'Gerät mit Link hat nur die Rechte des Personals');
+  await tab.reload(); await tab.waitForSelector('#app:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok(await tab.isVisible('#app'), 'Gerät bleibt nach dem Neuladen angemeldet');
+  const dv2 = await api('/t/sportheim/device', { method: 'POST', token: await signIn('betreiber@test.de', 'betreiber123') });
+  ok(dv2.key && dv2.key !== dv1.key, 'Betreiber kann einen neuen Link erzeugen');
+  const alt = await ctx(600, 1005);
+  await alt.goto(BASE + '/app#z=' + dv1.key); await alt.waitForFunction(() => /gilt nicht mehr/.test(document.getElementById('lmsg').textContent), null, { timeout: 15000 }).catch(() => {});
+  ok(await alt.isVisible('#vLogin') && /gilt nicht mehr/.test(await alt.textContent('#lmsg')), 'alter Link ist nach dem Erneuern ungültig');
+  await alt.goto(BASE + '/app#z=linde.' + dv2.key.split('.')[1]); await alt.waitForTimeout(2500);
+  ok(await alt.isVisible('#vLogin'), 'Schlüssel passt nicht zu einem anderen Betrieb');
   ok(errs.length === 0, 'keine Fehler in den Seiten', errs);
   await browser.close();
   console.log(`\n${pass} bestanden, ${failN} fehlgeschlagen`);

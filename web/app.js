@@ -491,15 +491,16 @@ function pick() {
 async function loadSuper() {
   try {
     const r = await api('/admin/tenants');
-    $('slist').innerHTML = r.tenants.length ? r.tenants.sort((a, b) => a.name.localeCompare(b.name, 'de')).map(t => `<div class="mem"><div><b>${esc(t.name)}</b><small>/r/${esc(t.slug)} · ${t.active ? 'aktiv' : 'pausiert'}${me.tenants[t.slug] ? '' : ' · kein Zugang'}</small></div>${me.tenants[t.slug] ? '' : `<button type="button" class="bbtn" data-join="${esc(t.slug)}">Zugang holen</button>`}<button type="button" class="bbtn" data-act="${esc(t.slug)}" data-on="${t.active ? 0 : 1}">${t.active ? 'Pausieren' : 'Aktivieren'}</button></div>`).join('') : '<p class="note">Noch kein Betrieb angelegt.</p>';
+    $('slist').innerHTML = r.tenants.length ? r.tenants.sort((a, b) => a.name.localeCompare(b.name, 'de')).map(t => `<div class="mem"><div><b>${esc(t.name)}</b><small>/r/${esc(t.slug)} · ${t.active ? 'aktiv' : 'pausiert'}${me.tenants[t.slug] ? '' : ' · kein Zugang'}</small></div>${me.tenants[t.slug] ? '' : `<button type="button" class="bbtn" data-join="${esc(t.slug)}">Zugang holen</button>`}<button type="button" class="bbtn" data-dev="${esc(t.slug)}">Zugangslink</button><button type="button" class="bbtn" data-act="${esc(t.slug)}" data-on="${t.active ? 0 : 1}">${t.active ? 'Pausieren' : 'Aktivieren'}</button></div>`).join('') : '<p class="note">Noch kein Betrieb angelegt.</p>';
   } catch (e) { $('slist').innerHTML = `<p class="ok warn">${esc(e.message)}</p>`; }
 }
 const refreshMe = async () => { me = await api('/me'); try { localStorage.setItem('rb-me', JSON.stringify(me)); } catch (e) {} };
 $('vPick').addEventListener('click', async e => {
-  const en = e.target.closest('[data-enter]'), jo = e.target.closest('[data-join]'), ac = e.target.closest('[data-act]');
+  const en = e.target.closest('[data-enter]'), jo = e.target.closest('[data-join]'), ac = e.target.closest('[data-act]'), dv = e.target.closest('[data-dev]');
   if (en) enter(en.dataset.enter);
   try {
     if (jo) { await api(`/t/${jo.dataset.join}/members`, { method: 'POST', body: { email: me.email, role: 'owner' } }); await refreshMe(); pick(); }
+    if (dv) { const r = await api(`/t/${dv.dataset.dev}/device`, { method: 'POST' }); const m = $('smsg'); m.hidden = false; m.innerHTML = `Zugangslink für ${esc(dv.dataset.dev)}. Auf dem Gerät öffnen, dann ist es ohne Passwort angemeldet. Ein früherer Link gilt nicht mehr.<input readonly id="slink" value="${esc(devUrl(r.key))}" aria-label="Zugangslink">`; $('slink').select(); }
     if (ac) { await api('/admin/tenants/' + ac.dataset.act, { method: 'PATCH', body: { active: ac.dataset.on === '1' } }); loadSuper(); }
   } catch (x) { $('smsg').hidden = false; $('smsg').textContent = x.message; }
 });
@@ -539,7 +540,7 @@ function enter(slug) {
     }, () => {}));
     if (role === 'owner') unsub.push(onSnapshot(col('members'), sn => {
       const L = sn.docs.map(x => x.data()).sort((a, b) => String(a.email).localeCompare(String(b.email)));
-      $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.email)}</b><small>${m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
+      $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.device ? 'Tablets und Handys mit Zugangslink' : m.email)}</b><small>${m.device ? 'Geräte-Zugang über Link' : m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
     }, () => {}));
   };
   unsub.push(onSnapshot(doc(db, 'tenants', slug), sn => {
@@ -559,9 +560,24 @@ $('fm').addEventListener('submit', async e => {
   try { const r = await api(`/t/${tid}/members`, { method: 'POST', body: { email: $('memail').value.trim(), role: $('mrole').value } }); m.innerHTML = 'Hinzugefügt. ' + inviteText(r); $('memail').value = ''; }
   catch (x) { m.textContent = x.message; }
 });
+const devUrl = key => location.origin + '/app#z=' + key;
+$('dmake').onclick = async () => {
+  const m = $('dmsg'); m.hidden = true;
+  try { const r = await api(`/t/${tid}/device`, { method: 'POST' }); $('dlink').value = devUrl(r.key); $('dbox').hidden = false; $('dlink').select(); }
+  catch (x) { m.hidden = false; m.textContent = x.message; }
+};
+$('dcopy').onclick = async () => { try { await navigator.clipboard.writeText($('dlink').value); toast('Zugangslink kopiert.'); } catch (e) { $('dlink').select(); toast('Bitte den markierten Link von Hand kopieren.'); } };
 $('gcopy').onclick = async () => { try { await navigator.clipboard.writeText($('glink').value); toast('Link kopiert.'); } catch (e) { $('glink').select(); toast('Bitte den markierten Link von Hand kopieren.'); } };
 $('pwreset').onclick = async () => { const m = $('accmsg'); m.hidden = false; try { await sendPasswordResetEmail(auth, me.email); m.textContent = 'Mail ist unterwegs an ' + me.email + '.'; } catch (e) { m.textContent = 'Das hat nicht geklappt. Bitte später nochmal versuchen.'; } };
 
+// Zugangslink: /app#z=<betrieb>.<schlüssel> meldet das Gerät ohne Passwort an und bleibt danach angemeldet
+const zl = location.hash.match(/^#z=([a-z0-9-]+)\.([\w-]{20,})$/);
+if (zl) {
+  history.replaceState(null, '', location.pathname + '#buch');
+  signInWithEmailAndPassword(auth, `geraet.${zl[1]}@${LOCAL ? 'demo-resbuch.firebaseapp.com' : firebaseConfig.authDomain}`, zl[2])
+    .then(() => { try { localStorage.setItem('rb-tenant', zl[1]); } catch (e) {} })
+    .catch(() => { if (auth.currentUser) return; show('vLogin'); lmsg('Dieser Zugangslink gilt nicht mehr. Bitte beim Inhaber einen neuen Link holen.'); });
+}
 onAuthStateChanged(auth, async user => {
   leave();
   if (!user) { me = null; show('vLogin'); return; }
