@@ -122,6 +122,33 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 #e-info{flex:1 1 220px}
 @media(max-width:1000px){.cal{margin-left:0}}
 @media(max-width:700px){.lines{font-size:16px}}
+/* Kleine Tablets wie 8,7 Zoll (rund 1000 x 600 Punkte): flacher Kopf, damit mehr Zeilen des Buchs zu sehen sind */
+@media(max-height:720px),(max-width:720px){
+header{padding-top:10px}
+h1{font-size:24px;display:inline-block;margin:0 10px 6px 0}
+header p{display:inline-block;margin:0 0 6px;font-size:14px}
+nav a{padding:9px 12px}
+main,#vBuch{padding-top:10px}
+.btools{margin-bottom:8px}
+.bbtn{min-height:44px;padding:0 14px}
+.lhead{margin-bottom:8px;gap:16px}
+.bdate{font-size:26px}
+.bsub{font-size:15px;margin-top:2px}
+.kp{margin-top:8px;gap:22px}
+.kp b{font-size:26px}
+.cal{grid-template-columns:repeat(7,32px)}
+.cal b{line-height:20px}
+.cal button{width:32px;height:26px}
+.lines td{height:50px}
+.widget{padding:8px 14px;margin:0 0 8px}
+.widget b{font-size:17px}
+}
+@media(max-height:720px){.btools .note{display:none}}
+@media(max-width:720px){
+.lines td,.lines th{padding-left:6px;padding-right:6px}
+.lines col:nth-child(1){width:15%!important}.lines col:nth-child(2){width:11%!important}.lines col:nth-child(3){width:27%!important}
+.lines col:nth-child(4){width:9%!important}.lines col:nth-child(5){width:24%!important}.lines col:nth-child(6){width:14%!important}
+}
 [hidden]{display:none!important}
 .gate{max-width:440px;margin:0 auto;padding:48px 20px}
 .gate h1{font-size:34px;margin-bottom:6px}
