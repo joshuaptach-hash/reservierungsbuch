@@ -106,13 +106,13 @@ async function publicSlots(tn, q) {
   return { d, p, art, rq: core.isReq(art, p), mx, slots: core.slotsFor(d).map(t => ({ t, s: slotState(core, now, d, t, p, art) })) };
 }
 
-async function rateLimit(tn, req) {
+async function rateLimit(tn, req, msg = 'Zu viele Reservierungen in kurzer Zeit. Bitte ruft kurz an.') {
   const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unbekannt';
   const hour = Math.floor(Date.now() / 36e5), id = createHash('sha256').update(tn.slug + '|' + ip).digest('hex').slice(0, 24) + '-' + hour;
   const ref = db.doc('ratelimits/' + id);
   await db.runTransaction(async tx => {
     const sn = await tx.get(ref), n = sn.exists ? sn.data().n || 0 : 0;
-    if (n >= PER_HOUR) throw new Err(429, 'zuviel', 'Zu viele Reservierungen in kurzer Zeit. Bitte ruft kurz an.');
+    if (n >= PER_HOUR) throw new Err(429, 'zuviel', msg);
     tx.set(ref, { n: n + 1, exp: new Date((hour + 2) * 36e5) });
   });
 }
@@ -196,11 +196,11 @@ const CODEABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const codeEmail = code => `code.${createHash('sha256').update(code).digest('hex').slice(0, 24)}@${process.env.GCLOUD_PROJECT || 'demo-resbuch'}.firebaseapp.com`;
 async function makeCode(slug, tenantName, label) {
   const col = db.collection(`tenants/${slug}/members`);
-  if ((await col.where('code', '==', true).get()).size >= 20) throw bad('Mehr als 20 Testcodes gehen nicht. Bitte erst alte entfernen.');
+  if ((await col.where('code', '==', true).get()).size >= 20) throw bad('Mehr als 20 Gerätecodes gehen nicht. Bitte erst alte entfernen.');
   const rnd = randomBytes(8); let code = ''; for (let i = 0; i < 8; i++) code += CODEABC[rnd[i] % CODEABC.length];
   const email = codeEmail(code), user = await getAuth().createUser({ email, password: code });
   const batch = db.batch();
-  batch.set(col.doc(user.uid), { uid: user.uid, email, role: 'staff', code: true, label: str(label, 40) || 'Testcode', added: Date.now() });
+  batch.set(col.doc(user.uid), { uid: user.uid, email, role: 'staff', code: true, label: str(label, 40) || 'Gerätecode', added: Date.now() });
   batch.set(db.doc('users/' + user.uid), { email, tenants: { [slug]: { role: 'staff', name: tenantName } } }, { merge: true });
   await batch.commit();
   return { code: code.slice(0, 4) + '-' + code.slice(4) };
@@ -232,12 +232,69 @@ async function createTenant(q) {
   return { slug, name, owner };
 }
 
+// Testcodes für neue Betriebe: Wer einen Code einlöst, legt ein eigenes Konto und einen eigenen, leeren Betrieb an.
+const trialNorm = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const trialShow = c => c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8);
+const TRIAL_LIMIT = 'Zu viele Versuche. Bitte in einer Stunde noch einmal.';
+async function makeTrial(label) {
+  const rnd = randomBytes(8); let code = 'TEST'; for (let i = 0; i < 8; i++) code += CODEABC[rnd[i] % CODEABC.length];
+  await db.doc('trials/' + code).create({ code, label: str(label, 60), created: Date.now(), used: false });
+  return { code: trialShow(code) };
+}
+async function listTrials() {
+  const sn = await db.collection('trials').get();
+  return { trials: sn.docs.map(x => x.data()).sort((a, b) => b.created - a.created).map(t => ({ code: trialShow(t.code), label: t.label || '', used: !!t.used, tenant: t.tenant || '', tenantName: t.tenantName || '', email: t.email || '', created: t.created, usedAt: t.usedAt || 0 })) };
+}
+async function trialOpen(req) {
+  await rateLimit({ slug: '_test' }, req, TRIAL_LIMIT);
+  const code = trialNorm((req.body || {}).code), sn = /^TEST[A-Z0-9]{8}$/.test(code) ? await db.doc('trials/' + code).get() : null;
+  if (!sn || !sn.exists) throw new Err(404, 'code', 'Diesen Testcode gibt es nicht.');
+  if (sn.data().used) throw new Err(409, 'code', 'Dieser Testcode wurde schon eingelöst. Bitte mit E-Mail und Passwort anmelden.');
+  return { ref: sn.ref, code };
+}
+const slugOf = name => name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '');
+async function redeemTrial(req) {
+  const q = req.body || {};
+  if (str(q.website)) return { ok: true };
+  const name = str(q.name, 80), email = str(q.email, 120).toLowerCase(), pw = typeof q.password === 'string' ? q.password : '';
+  if (name.length < 2) throw bad('Bitte einen Namen für den Betrieb angeben.');
+  if (!reMail.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse eingeben.');
+  if (pw.length < 8 || pw.length > 100) throw bad('Das Passwort braucht mindestens 8 Zeichen.');
+  const { ref, code } = await trialOpen(req);
+  // Code zuerst belegen, damit ihn nicht zwei gleichzeitig einlösen
+  await db.runTransaction(async tx => { const sn = await tx.get(ref); if (!sn.exists || sn.data().used) throw new Err(409, 'code', 'Dieser Testcode wurde schon eingelöst.'); tx.update(ref, { used: true, usedAt: Date.now() }); });
+  let uid = null, slug = null;
+  try {
+    try { uid = (await getAuth().createUser({ email, password: pw })).uid; }
+    catch (e) { throw e && e.code === 'auth/email-already-exists' ? new Err(409, 'konto', 'Für diese E-Mail gibt es schon ein Konto. Bitte eine andere nehmen oder normal anmelden.') : bad('Das Konto konnte nicht angelegt werden. Bitte E-Mail und Passwort prüfen.'); }
+    let base = slugOf(name); if (base.length < 2 || RESERVED.includes(base)) base = 'betrieb';
+    for (let i = 1; !slug; i++) {
+      const s = i === 1 ? base : base + '-' + i;
+      try { await createTenant({ slug: s, name }); slug = s; } catch (e) { if (!(e instanceof Err) || e.status !== 409 || i > 30) throw e; }
+    }
+    const batch = db.batch();
+    batch.set(db.doc(`tenants/${slug}/members/${uid}`), { uid, email, role: 'owner', added: Date.now() });
+    batch.set(db.doc('users/' + uid), { email, tenants: { [slug]: { role: 'owner', name } } }, { merge: true });
+    batch.update(db.doc('tenants/' + slug), { trial: true, trialCode: code });
+    batch.update(ref, { tenant: slug, tenantName: name, email });
+    await batch.commit();
+  } catch (e) {
+    if (slug) await db.doc('tenants/' + slug).delete().catch(() => {});
+    if (uid) await getAuth().deleteUser(uid).catch(() => {});
+    await ref.update({ used: false, usedAt: FieldValue.delete() }).catch(() => {});
+    throw e;
+  }
+  return { ok: true, slug };
+}
+
 async function route(req) {
   const p = req.path.replace(/^\/api(?=\/|$)/, '').split('/').filter(Boolean), m = req.method;
   // Gäste
   if (p[0] === 't' && p[1] && p.length === 2 && m === 'GET') return publicInfo(await loadTenant(p[1]));
   if (p[0] === 't' && p[2] === 'slots' && m === 'GET') return publicSlots(await loadTenant(p[1]), req.query);
   if (p[0] === 't' && p[2] === 'book' && m === 'POST') return publicBook(await loadTenant(p[1]), req);
+  if (p[0] === 'trial' && p[1] === 'check' && m === 'POST') { await trialOpen(req); return { ok: true }; }
+  if (p[0] === 'trial' && p.length === 1 && m === 'POST') return redeemTrial(req);
   // Angemeldet
   if (p[0] === 'me' && m === 'GET') {
     const me = await whoAmI(req), sn = await db.doc('users/' + me.uid).get();
@@ -258,6 +315,12 @@ async function route(req) {
     const me = await whoAmI(req), tn = await loadTenant(p[1], { mustBeActive: false });
     await needOwner(me, tn.slug);
     return makeCode(tn.slug, tn.name, (req.body || {}).label);
+  }
+  if (p[0] === 'admin' && p[1] === 'trials') {
+    const me = await whoAmI(req); needSuper(me);
+    if (m === 'GET') return listTrials();
+    if (m === 'POST') return makeTrial((req.body || {}).label);
+    if (m === 'DELETE' && p[2]) { const r = db.doc('trials/' + trialNorm(p[2])), sn = await r.get(); if (sn.exists && sn.data().used) throw bad('Dieser Code wurde schon eingelöst.'); await r.delete(); return { ok: true }; }
   }
   if (p[0] === 'admin' && p[1] === 'tenants') {
     const me = await whoAmI(req); needSuper(me);

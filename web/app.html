@@ -256,8 +256,22 @@ nav .sm{display:inline}
 <p class="ok warn" id="lmsg" role="alert" hidden></p>
 </form>
 <form id="fc">
-<label for="lcode">Oder mit Testcode</label><input id="lcode" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="z. B. ABCD-2345">
+<label for="lcode">Oder mit Testcode</label><input id="lcode" required autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20" placeholder="z. B. TEST-ABCD-2345">
 <button class="go" type="submit" id="cgo">Mit Code öffnen</button>
+</form>
+</section>
+
+<section class="gate" id="vTrial" hidden>
+<h1>Testzugang einrichten</h1>
+<p class="sub">Der Testcode passt. Jetzt noch den Betrieb und ein eigenes Konto anlegen.</p>
+<form id="ft">
+<label for="tbname">Name des Betriebs</label><input id="tbname" required minlength="2" maxlength="80" placeholder="z. B. Gasthaus zur Linde">
+<label for="temail">E-Mail</label><input id="temail" type="email" required autocomplete="username">
+<label for="tpw">Passwort (mindestens 8 Zeichen)</label><input id="tpw" type="password" required minlength="8" maxlength="100" autocomplete="new-password">
+<input id="twebsite" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+<button class="go" type="submit" id="tgo">Betrieb anlegen</button>
+<button type="button" class="link" id="tback">Zurück zur Anmeldung</button>
+<p class="ok warn" id="tmsg" role="alert" hidden></p>
 </form>
 </section>
 
@@ -268,6 +282,10 @@ nav .sm{display:inline}
 <div class="sup" id="sup" hidden>
 <h2>Betriebe verwalten</h2>
 <div id="slist"></div>
+<h2>Testcodes für neue Betriebe</h2>
+<p class="note">Wer einen Testcode auf der Anmeldeseite eintippt, legt ein eigenes Konto und einen eigenen, leeren Betrieb an. Jeder Code gilt einmal.</p>
+<form id="ftc" class="copy"><input id="tclabel" maxlength="60" placeholder="Für wen? z. B. Gasthaus zur Linde" aria-label="Für wen ist der Testcode"><button class="bbtn" type="submit">Testcode erzeugen</button></form>
+<div id="tlist"></div>
 <h2>Neuen Betrieb anlegen</h2>
 <form id="fs">
 <label for="sname">Name des Betriebs</label><input id="sname" required maxlength="80" placeholder="z. B. Gasthaus zur Linde">
@@ -360,9 +378,9 @@ nav .sm{display:inline}
 <button type="button" class="bbtn" id="dmake">Zugangslink erzeugen</button>
 <div class="copy" id="dbox" hidden><input id="dlink" readonly aria-label="Zugangslink für Geräte"><button type="button" class="bbtn" id="dcopy">Kopieren</button></div>
 <p class="ok" id="dmsg" hidden></p>
-<h2>Testcodes</h2>
-<p class="note">Ein Testcode wird auf der Anmeldeseite eingetippt und öffnet das Buch ohne E-Mail und Passwort, mit den Rechten des Personals. Der Code wird nur einmal angezeigt, also gleich aufschreiben. Jeder Code steht oben in der Liste und lässt sich dort einzeln entfernen.</p>
-<form id="fcode" class="copy"><input id="clabel" maxlength="40" placeholder="Für wen? z. B. Tablet Theke" aria-label="Bezeichnung des Testcodes"><button class="bbtn" type="submit">Testcode erzeugen</button></form>
+<h2>Gerätecodes</h2>
+<p class="note">Ein Gerätecode wird auf der Anmeldeseite eingetippt und öffnet das Buch ohne E-Mail und Passwort, mit den Rechten des Personals. Der Code wird nur einmal angezeigt, also gleich aufschreiben. Jeder Code steht oben in der Liste und lässt sich dort einzeln entfernen.</p>
+<form id="fcode" class="copy"><input id="clabel" maxlength="40" placeholder="Für wen? z. B. Tablet Theke" aria-label="Bezeichnung des Gerätecodes"><button class="bbtn" type="submit">Gerätecode erzeugen</button></form>
 <p class="ok" id="cmsg" hidden></p>
 </div>
 <h2>Konto</h2>
