@@ -140,6 +140,7 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(await gast.textContent('#sub') === 'Sportheim Test' && (await gast.$$('#art .chip')).length === 3, 'Kundenseite lädt');
   ok(await gast.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(255, 255, 255)', 'Kundenseite hell');
   await gast.click(`[data-d="${D}"]`); await gast.waitForSelector(`#slots [data-t="${T}"]`);
+  ok(!/frei|ausgebucht|möglich|voll/i.test(await gast.textContent('#slots')) && await gast.locator('#slots [disabled]').count() === 0, 'Gast sieht nur Uhrzeiten, keinen Hinweis auf die Auslastung', await gast.textContent('#slots'));
   ok(await gast.isDisabled('#send'), 'Senden erst nach Wahl der Uhrzeit');
   await gast.click('#plus'); await gast.click('#plus'); await gast.waitForFunction(() => document.getElementById('pers').textContent === '4'); await gast.waitForTimeout(500);
   await gast.waitForSelector(`#slots [data-t="${T}"]:not([disabled])`); await gast.click(`#slots [data-t="${T}"]`);

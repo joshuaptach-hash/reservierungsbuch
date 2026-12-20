@@ -98,10 +98,14 @@ function draw(){
   $('reqf').hidden=!rq;
   $('reqinfo').textContent=art==='tisch'?`Ab ${info.reqFrom} Personen schickt ihr eine Anfrage. Wir planen passende Tische ein und melden uns zur Bestätigung.`:'Das läuft als Anfrage. Wir prüfen den Termin und melden uns zur Bestätigung.';
   $('send').textContent=rq?'Anfrage senden':'Verbindlich reservieren';
-  const lab={frei:'frei',voll:'ausgebucht',anfrage:'Anfrage möglich',vorbei:'vorbei',zuviele:'zu viele'};
+  // Der Gast sieht nur Uhrzeiten, die er buchen kann, ohne Hinweis auf die Auslastung
+  const avail=sl?sl.slots.filter(s=>s.s==='frei'||s.s==='anfrage'):[];
+  if(pick&&!avail.some(s=>s.t===pick))pick=null;
   if(!sl)$('slots').innerHTML='<p>Lade Uhrzeiten …</p>';
   else if(!sl.slots.length)$('slots').innerHTML='<p>An diesem Tag ist geschlossen.</p>';
-  else $('slots').innerHTML=sl.slots.map(s=>{const ok=s.s==='frei'||s.s==='anfrage';if(!ok&&pick===s.t)pick=null;return`<button type="button" class="chip${pick===s.t?' on':''}" data-t="${s.t}"${ok?'':' disabled'}>${s.t}<small>${lab[s.s]||''}</small></button>`}).join('');
+  else if(over)$('slots').innerHTML='';
+  else if(!avail.length)$('slots').innerHTML=`<p>Für diesen Tag ist online keine Uhrzeit mehr buchbar. Ruft bitte kurz an${info.phone?' ('+info.phone+')':''} oder wählt einen anderen Tag.</p>`;
+  else $('slots').innerHTML=avail.map(s=>`<button type="button" class="chip${pick===s.t?' on':''}" data-t="${s.t}">${s.t}</button>`).join('');
   $('send').disabled=!pick||busy;
 }
 async function load(){

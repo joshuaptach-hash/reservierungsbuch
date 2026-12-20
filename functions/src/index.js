@@ -106,6 +106,14 @@ async function publicSlots(tn, q) {
   return { d, p, art, rq: core.isReq(art, p), mx, slots: core.slotsFor(d).map(t => ({ t, s: slotState(core, now, d, t, p, art) })) };
 }
 
+// Buchen mehrere im selben Augenblick, kann die Datenbank eine Transaktion abbrechen (ABORTED). Dann noch einmal versuchen.
+async function txRetry(fn, tries = 4) {
+  for (let i = 1; ; i++) {
+    try { return await db.runTransaction(fn); }
+    catch (e) { if (e instanceof Err || !(e && (e.code === 10 || /ABORTED|lock timeout|contention/i.test(String(e.message)))) || i >= tries) throw e; await new Promise(r => setTimeout(r, 120 * i + Math.random() * 200)); }
+  }
+}
+
 async function rateLimit(tn, req, msg = 'Zu viele Reservierungen in kurzer Zeit. Bitte ruft kurz an.') {
   const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unbekannt';
   const hour = Math.floor(Date.now() / 36e5), id = createHash('sha256').update(tn.slug + '|' + ip).digest('hex').slice(0, 24) + '-' + hour;
@@ -137,7 +145,7 @@ async function publicBook(tn, req) {
     await Promise.all([em && queueMail(null, tn, em, ...mails.requested(tn, r)), tn.mail && queueMail(null, tn, tn.mail, ...mails.notify(tn, r, 'request'))]);
     return { ok: true, kind: 'request', d, t, p, mail: !!em };
   }
-  await db.runTransaction(async tx => {
+  await txRetry(async tx => {
     const list = (await tx.get(ref.where('d', '==', d))).docs.map(x => ({ id: x.id, ...x.data() }));
     const core = makeCore(tn.layout, tn.cfg, () => list);
     if (slotState(core, now, d, t, p, art) !== 'frei') throw new Err(409, 'voll', 'Diese Uhrzeit ist leider gerade vergeben worden. Bitte wählt eine andere.');
