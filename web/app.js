@@ -4,6 +4,7 @@ import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPas
 import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, deleteDoc, updateDoc, query, where, getDocs } from 'firebase/firestore';
 import { makeCore, cleanCfg, cleanLayout, DUR, min, hm, pad, reD, reT, reMail, str, num, unitOf } from '../shared/core.js';
 import { firebaseConfig } from './firebase-config.js';
+import { LAYOUTS } from '../shared/layouts.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const fbApp = initializeApp(LOCAL ? { apiKey: 'demo', authDomain: 'demo-resbuch.firebaseapp.com', projectId: 'demo-resbuch' } : firebaseConfig);
@@ -377,7 +378,9 @@ function edPanel() {
 <div class="box"><h3>Raum</h3><div class="f"><label>Name<input id="er-name" maxlength="40" value="${esc(room.name)}"></label>${room.whole ? `<label>Personen im ganzen Raum<input id="er-cap" type="number" min="0" max="500" value="${room.cap || 0}"></label>` : ''}</div>
 ${ck('er-whole', room.whole, 'Der ganze Raum kann gebucht werden, z. B. für Feiern')}${room.whole ? ck('er-req', room.req, 'Buchung des ganzen Raums läuft als Anfrage, die ihr annehmt') + ck('er-only', room.only, 'Nur komplett buchbar, keine einzelnen Tische (z. B. Kegelbahn)') : ''}
 ${room.only && ed.lay.tables.some(x => x.r === rm) ? '<p class="note">Die Tische dieses Raums werden beim Speichern entfernt.</p>' : ''}
-<div class="copy"><button type="button" class="bbtn" id="er-add">+ Raum</button>${ed.lay.rooms.length > 1 ? '<button type="button" class="bbtn" id="er-del">Raum löschen</button>' : ''}</div></div>`;
+<div class="copy"><button type="button" class="bbtn" id="er-add">+ Raum</button>${ed.lay.rooms.length > 1 ? '<button type="button" class="bbtn" id="er-del">Raum löschen</button>' : ''}</div></div>
+<div class="box"><h3>Fertigen Plan laden</h3><p class="note">Ersetzt alle Räume und Tische durch eine Vorlage. Danach lässt sich alles anpassen. Übernommen wird erst mit „Speichern“.</p>
+<div class="copy"><button type="button" class="bbtn" data-tpl="sportheim">Sportheim: Wirtschaft, Nebenzimmer, Kegelbahn</button><button type="button" class="bbtn" data-tpl="standard">Standard: ein Raum, zehn Tische</button></div></div>`;
 }
 const edNewId = () => { const used = new Set(ed.lay.tables.map(t => t.id.toLowerCase())); let n = Math.max(0, ...ed.lay.tables.map(t => /^\d+$/.test(t.id) ? +t.id : 0)) + 1; while (used.has(String(n))) n++; return String(n); };
 const edFree = (w, h) => { const L = ed.lay.tables.filter(t => t.r === rm); for (let y = 40; y + h <= PH; y += 20) for (let x = 40; x + w <= PW; x += 20) if (!L.some(t => x < t.x + t.w + 20 && x + w + 20 > t.x && y < t.y + t.h + 20 && y + h + 20 > t.y)) return [x, y]; return [40, 40]; };
@@ -405,6 +408,8 @@ const edChange = e => {
 const edClick = e => {
   if (!ed) return; const id = e.target.id, room = edRoom(), add = e.target.closest('[data-add]');
   if (add) edAdd(null, +add.dataset.add);
+  const tpl = e.target.closest('[data-tpl]');
+  if (tpl && LAYOUTS[tpl.dataset.tpl] && confirm('Alle Räume und Tische durch diese Vorlage ersetzen?')) { ed.lay = JSON.parse(JSON.stringify(cleanLayout(LAYOUTS[tpl.dataset.tpl]))); ed.sel = null; rm = ed.lay.rooms[0].id; render(); edPanel(); scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if ((id === 'et-minus' || id === 'et-plus') && ed.sel && !ed.sel.fix) { ed.sel.s = clamp(ed.sel.s + (id === 'et-plus' ? 1 : -1), 0, 200); $('et-s').value = ed.sel.s; render(); }
   if (id === 'et-shape' && ed.sel) { if (ed.sel.sh === 'r') delete ed.sel.sh; else ed.sel.sh = 'r'; render(); edPanel(); }
   if (id === 'et-copy' && ed.sel) edAdd(ed.sel);

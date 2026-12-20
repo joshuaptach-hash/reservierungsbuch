@@ -339,6 +339,12 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(nb.rows.filter(r => /\d\d:\d\d/.test(r)).length === 0, 'neuer Betrieb ist leer und sieht keine Sportheim-Daten', nb);
   await np.evaluate(() => { location.hash = '#einstellungen'; }); await np.waitForTimeout(500);
   ok(await np.isVisible('#team'), 'wer den Testcode einlöst, ist Inhaber des neuen Betriebs');
+  await np.evaluate(() => { location.hash = '#plan'; }); await np.click('#edstart');
+  await np.click('#ed [data-tpl="sportheim"]'); await np.waitForFunction(() => document.querySelectorAll('#rooms .chip').length === 3, null, { timeout: 5000 }).catch(() => {});
+  ok((await np.textContent('#plan')).includes('66') && (await np.$$('#rooms .chip')).length === 3, 'Vorlage Sportheim lässt sich im Editor laden');
+  await np.click('#ed-save');
+  const ml = await until(async () => { const t = (await db.doc('tenants/gasthaus-zur-muehle').get()).data(); return t.layout.rooms.length === 3 ? t : null; });
+  ok(ml && ml.layout.tables.some(x => x.id === '66') && ml.cfg.seats['66'] > 0, 'geladene Vorlage wird mit Plätzen gespeichert', ml && ml.cfg.seats);
   const mu = await api('/t/gasthaus-zur-muehle');
   ok(mu.name === 'Gasthaus Zur Mühle', 'neuer Betrieb hat eine eigene Gästeseite', mu);
   ok((await api('/t/sportheim/members', { method: 'GET', token: await signIn('wirt@muehle.de', 'muehle-2026') })).status === 403, 'neuer Inhaber hat keinen Zugriff auf das Sportheim');
