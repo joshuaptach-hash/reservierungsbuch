@@ -232,7 +232,18 @@ nav .sm{display:inline}
 </style>
 </head>
 <body>
-<section class="gate" id="vWait"><p class="sub">Einen Moment …</p></section>
+<section class="gate" id="vWait"><p class="sub">Einen Moment …</p><p class="note" id="werr" hidden></p></section>
+<script>
+// Zeigt an, woran es hängt, wenn die App nicht startet (statt endlos „Einen Moment“).
+(function () {
+  var box = document.getElementById('werr'), step = 'Programm wird geladen';
+  function say(t) { if (box.textContent.indexOf(t) < 0) { box.textContent += (box.textContent ? ' · ' : '') + t; } box.hidden = false; }
+  window.rbStep = function (s) { step = s; };
+  window.addEventListener('error', function (e) { say('Fehler: ' + (e.message || 'Datei konnte nicht geladen werden') + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
+  window.addEventListener('unhandledrejection', function (e) { say('Fehler: ' + (e.reason && e.reason.message || e.reason)); });
+  setInterval(function () { if (!document.getElementById('vWait').hidden) say('Hängt bei: ' + step); }, 8000);
+})();
+</script>
 
 <section class="gate" id="vLogin" hidden>
 <h1>Reservierungsbuch</h1>

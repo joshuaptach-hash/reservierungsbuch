@@ -1,5 +1,5 @@
 // Offline-Start der Admin-App. Die Daten selbst puffert Firestore. Bei neuen Versionen die Nummer hochzählen.
-const CACHE = 'rb-app-v1';
+const CACHE = 'rb-app-v2';
 const SHELL = ['/app', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== CACHE).map(n => caches.delete(n)))).then(() => self.clients.claim())));

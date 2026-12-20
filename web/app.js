@@ -36,7 +36,7 @@ const seats = id => core.seats(id), slotsFor = d => core.slotsFor(d), unitName =
 const busy = (d, u, t, skip) => core.busy(d, u, t, skip), tablesOk = x => core.tablesOk(x), fitTables = (d, t, p, skip) => core.fitTables(d, t, p, skip), maxSeats = () => core.maxSeats();
 const isRoom = u => core.isRoomUnit(u);
 
-const status = m => { $('st').textContent = m || (navigator.onLine ? 'Live' : 'Offline · Änderungen werden übertragen, sobald wieder Netz da ist'); };
+const status = m => { if (m && !$('vWait').hidden) { $('werr').textContent = m; $('werr').hidden = false; } $('st').textContent = m || (navigator.onLine ? 'Live' : 'Offline · Änderungen werden übertragen, sobald wieder Netz da ist'); };
 const fail = e => status('Speichern fehlgeschlagen: ' + (e && e.message || e));
 addEventListener('online', () => status()); addEventListener('offline', () => status());
 
@@ -534,7 +534,7 @@ function enter(slug) {
   $('tname').textContent = (me.tenants[slug] || {}).name || slug; $('whoami').textContent = /^geraet\./.test(me.email) ? 'Gerät mit Zugangslink' : /^code\./.test(me.email) ? 'Gerät mit Testcode' : me.email; $('switch').hidden = Object.keys(me.tenants).length < 2 && !me.super;
   $('glink').value = `${location.origin}/r/${slug}`; $('gopen').href = `/r/${slug}`;
   $('gembed').value = `<iframe src="${location.origin}/r/${slug}?embed=1" style="width:100%;max-width:680px;height:1500px;border:0" title="Tisch reservieren"></iframe>`;
-  status('Verbinde …'); show('vWait');
+  status('Verbinde …'); show('vWait'); rbStep('Reservierungen werden aus der Datenbank geladen');
   const start = () => {
     unsub.push(onSnapshot(query(col('bookings'), where('d', '>=', FROM)), sn => {
       const was = new Set(live.map(b => String(b.id)));
@@ -593,10 +593,11 @@ if (zl) {
     .then(() => { try { localStorage.setItem('rb-tenant', zl[1]); } catch (e) {} })
     .catch(() => { if (auth.currentUser) return; show('vLogin'); lmsg('Dieser Zugangslink gilt nicht mehr. Bitte beim Inhaber einen neuen Link holen.'); });
 }
+rbStep('Anmeldung wird geprüft');
 onAuthStateChanged(auth, async user => {
   leave();
   if (!user) { me = null; show('vLogin'); return; }
-  show('vWait');
+  show('vWait'); rbStep('Konto wird beim Server abgefragt');
   try { await refreshMe(); }
   catch (e) { try { me = JSON.parse(localStorage.getItem('rb-me')); } catch (x) { me = null; } if (!me || me.uid !== user.uid) { show('vLogin'); lmsg('Keine Verbindung zum Server. Bitte Internet prüfen und neu laden.'); return; } }
   const slugs = Object.keys(me.tenants || {}); let saved = null; try { saved = localStorage.getItem('rb-tenant'); } catch (e) {}
