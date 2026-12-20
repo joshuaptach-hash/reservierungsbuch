@@ -68,6 +68,19 @@ const activeAt = (u, t) => S.b.find(b => b.d === day && min(b.t) <= min(t) && mi
 const shortN = n => esc(n.length > 11 ? n.slice(0, 10) + '…' : n);
 
 // ---- Tischplan ----
+// Stühle rund um den Tisch: so viele, wie Personen eingestellt sind (soweit sie an den Tisch passen)
+function chairs(t, n, fill, stroke) {
+  n = Math.min(n | 0, 40); if (n < 1) return '';
+  const cx = t.x + t.w / 2, cy = t.y + t.h / 2, st = `fill="${fill}" stroke="${stroke}" stroke-width="2"`; let o = '';
+  if (t.sh === 'r') { for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / n; o += `<circle cx="${(cx + Math.cos(a) * (t.w / 2 + 3)).toFixed(1)}" cy="${(cy + Math.sin(a) * (t.h / 2 + 3)).toFixed(1)}" r="13" ${st}/>`; } return o; }
+  const hz = t.w >= t.h, L = hz ? t.w : t.h, S = hz ? t.h : t.w, per = Math.max(1, Math.floor(L / 44)), em = Math.max(1, Math.floor(S / 44));
+  const a = Math.min(Math.ceil(n / 2), per), b = Math.min(Math.floor(n / 2), per), rest = n - a - b, e1 = Math.min(Math.ceil(rest / 2), em), e2 = Math.min(Math.floor(rest / 2), em);
+  const R = (x, y, w, h) => { o += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w}" height="${h}" rx="8" ${st}/>`; };
+  const row = (k, side) => { for (let i = 0; i < k; i++) { const f = (i + .5) / k; if (hz === (side < 2)) R(t.x + t.w * f - 16, side % 2 ? t.y + t.h - 10 : t.y - 16, 32, 26); else R(side % 2 ? t.x + t.w - 10 : t.x - 16, t.y + t.h * f - 16, 26, 32); } };
+  row(a, 0); row(b, 1); row(e1, 2); row(e2, 3);
+  return o;
+}
+const rxOf = t => t.sh === 'r' ? Math.min(t.w, t.h) / 2 : 8;
 function drawPlan() {
   if (ed) { drawEd(); return; }
   const svg = $('plan'), room = RN[rm]; let out = '';
@@ -90,7 +103,7 @@ function drawPlan() {
       const cx = x.x + x.w / 2, cy = x.y + x.h / 2, two = x.h >= 70 && x.w >= 120;
       const whole = b && b.tb.startsWith('room-');
       const sub = b ? (whole ? 'Feier' : shortN(b.n) + ' · ' + b.p) : (off || fixed ? '' : seats(x.id) + ' Pl.');
-      out += `<g data-tb="${esc(x.id)}" tabindex="0" role="button" aria-label="Tisch ${esc(x.id)}"><rect x="${x.x}" y="${x.y}" width="${x.w}" height="${x.h}" rx="8" fill="${fill}" stroke="${sel === x.id ? 'var(--sel)' : off ? 'currentColor' : 'none'}" stroke-width="${sel === x.id ? 8 : 2}" stroke-dasharray="${off && sel !== x.id ? '8 6' : ''}" opacity="${off ? .6 : 1}"/><text x="${cx}" y="${two && sub ? cy - 14 : cy}" fill="${ink}">${esc(x.id)}</text>${two && sub ? `<text class="sub" x="${cx}" y="${cy + 20}" fill="${ink}">${sub}</text>` : ''}</g>`;
+      out += `<g data-tb="${esc(x.id)}" tabindex="0" role="button" aria-label="Tisch ${esc(x.id)}">${off || fixed ? '' : chairs(x, seats(x.id), fill, b ? 'var(--bg)' : 'var(--chair)')}<rect x="${x.x}" y="${x.y}" width="${x.w}" height="${x.h}" rx="${rxOf(x)}" fill="${fill}" stroke="${sel === x.id ? 'var(--sel)' : off ? 'currentColor' : b || fixed ? 'none' : 'var(--chair)'}" stroke-width="${sel === x.id ? 8 : 2}" stroke-dasharray="${off && sel !== x.id ? '8 6' : ''}" opacity="${off ? .6 : 1}"/><text x="${cx}" y="${two && sub ? cy - 14 : cy}" fill="${ink}">${esc(x.id)}</text>${two && sub ? `<text class="sub" x="${cx}" y="${cy + 20}" fill="${ink}">${sub}</text>` : ''}</g>`;
     });
     const wb = room.whole && at && S.b.find(b => b.d === day && b.tb === U && min(b.t) <= min(at) && min(at) < min(b.t) + DUR);
     if (wb) out += `<g data-tb="${U}" tabindex="0" role="button" aria-label="${esc(room.name)} komplett"><rect x="300" y="870" width="580" height="74" rx="37" fill="var(--g)" stroke="${sel === U ? 'var(--sel)' : 'none'}" stroke-width="6"/><text class="sub" x="590" y="908" fill="var(--on)">Komplett: ${shortN(wb.n)} · ${wb.p} Pers.</text></g>`;
@@ -345,7 +358,7 @@ function drawEd() {
   else ed.lay.tables.map((t, i) => [t, i]).sort((a, b) => (a[0] === ed.sel) - (b[0] === ed.sel)).forEach(([t, i]) => { // gewählter Tisch liegt oben
     if (t.r !== rm) return;
     const on = ed.sel === t, cx = t.x + t.w / 2, cy = t.y + t.h / 2, two = t.h >= 70 && t.w >= 120, sub = t.fix ? 'Stammtisch' : t.s ? t.s + ' Pers.' : 'kein Tisch';
-    out += `<g data-i="${i}" tabindex="0" role="button" aria-label="Tisch ${esc(t.id)}"><rect x="${t.x}" y="${t.y}" width="${t.w}" height="${t.h}" rx="8" fill="${t.fix ? 'var(--mid)' : t.s ? 'var(--tab)' : 'transparent'}" stroke="${on ? 'var(--ink)' : t.s || t.fix ? 'none' : 'currentColor'}" stroke-width="${on ? 6 : 2}" stroke-dasharray="${!on && !t.s && !t.fix ? '8 6' : ''}"/><text x="${cx}" y="${two ? cy - 14 : cy}" fill="${t.fix ? '#fff' : 'currentColor'}">${esc(t.id)}</text>${two ? `<text class="sub" x="${cx}" y="${cy + 20}" fill="${t.fix ? '#fff' : 'currentColor'}">${sub}</text>` : ''}</g>`;
+    out += `<g data-i="${i}" tabindex="0" role="button" aria-label="Tisch ${esc(t.id)}">${t.fix ? '' : chairs(t, t.s, 'var(--tab)', on ? 'var(--ink)' : 'var(--chair)')}<rect x="${t.x}" y="${t.y}" width="${t.w}" height="${t.h}" rx="${rxOf(t)}" fill="${t.fix ? 'var(--mid)' : t.s ? 'var(--tab)' : 'transparent'}" stroke="${on ? 'var(--ink)' : t.fix ? 'none' : t.s ? 'var(--chair)' : 'currentColor'}" stroke-width="${on ? 6 : 2}" stroke-dasharray="${!on && !t.s && !t.fix ? '8 6' : ''}"/><text x="${cx}" y="${two ? cy - 14 : cy}" fill="${t.fix ? '#fff' : 'currentColor'}">${esc(t.id)}</text>${two ? `<text class="sub" x="${cx}" y="${cy + 20}" fill="${t.fix ? '#fff' : 'currentColor'}">${sub}</text>` : ''}</g>`;
   });
   if (ed.sel && ed.sel.r === rm && !(room && room.only)) { const t = ed.sel; out += `<circle data-h="1" cx="${t.x + t.w}" cy="${t.y + t.h}" r="26" fill="var(--ink)" stroke="var(--bg)" stroke-width="5" style="cursor:nwse-resize"/>`; }
   $('plan').innerHTML = out;
@@ -357,8 +370,8 @@ function edPanel() {
   // Leiste über dem Plan: neuer Tisch, gewählter Tisch, Speichern
   $('edbar').innerHTML = `<div class="edrow">${room.only ? '<span class="edl">Dieser Raum wird nur komplett gebucht.</span>' : `<span class="edl">Neuer Tisch für</span>${[2, 4, 6, 8].map(n => `<button type="button" class="bbtn add"${n === 4 ? ' id="et-add"' : ''} data-add="${n}" aria-label="Neuer Tisch für ${n} Personen">+ ${n}</button>`).join('')}<span class="edl">Personen</span>`}<span class="grow"></span><button type="button" class="bbtn" id="ed-cancel">Abbrechen</button><button type="button" class="bbtn pri" id="ed-save">Speichern</button></div>
 <div class="edrow sel">${t ? `<label class="edname">Tisch<input id="et-id" maxlength="12" value="${esc(t.id)}" aria-label="Nummer oder Name des Tisches"></label>
-<div class="step"><button type="button" class="bbtn" id="et-minus" aria-label="Eine Person weniger"${t.fix ? ' disabled' : ''}>−</button><input id="et-s" type="number" inputmode="numeric" min="0" max="200" value="${t.s}" aria-label="Personen an diesem Tisch"${t.fix ? ' disabled' : ''}><button type="button" class="bbtn" id="et-plus" aria-label="Eine Person mehr"${t.fix ? ' disabled' : ''}>+</button><span class="edl">Personen</span></div>
-<span class="grow"></span><button type="button" class="bbtn" id="et-copy">Kopieren</button><button type="button" class="bbtn" id="et-del">Löschen</button>` : `<span class="edl hint">${room.only ? 'Unten bei „Raum“ lässt sich das ändern.' : 'Tisch antippen und ziehen, um ihn zu verschieben. Am schwarzen Punkt ziehen ändert die Größe.'}</span>`}</div>
+<div class="step"><button type="button" class="bbtn" id="et-minus" aria-label="Eine Person weniger"${t.fix ? ' disabled' : ''}>−</button><input id="et-s" type="number" inputmode="numeric" min="0" max="200" value="${t.s}" aria-label="Personen an diesem Tisch"${t.fix ? ' disabled' : ''}><button type="button" class="bbtn" id="et-plus" aria-label="Eine Person mehr"${t.fix ? ' disabled' : ''}>+</button><span class="edl">Pers.</span></div>
+<button type="button" class="bbtn" id="et-shape" aria-label="Form des Tisches ändern">${t.sh === 'r' ? 'Rund' : 'Eckig'}</button><span class="grow"></span><button type="button" class="bbtn" id="et-copy">Kopieren</button><button type="button" class="bbtn" id="et-del">Löschen</button>` : `<span class="edl hint">${room.only ? 'Unten bei „Raum“ lässt sich das ändern.' : 'Tisch antippen und ziehen, um ihn zu verschieben. Am schwarzen Punkt ziehen ändert die Größe.'}</span>`}</div>
 <p class="ok warn" id="ed-err" role="alert" hidden></p>`;
   $('ed').innerHTML = `${t ? `<div class="box"><h3>Gewählter Tisch</h3>${ck('et-fix', t.fix, 'Stammtisch: wird grau angezeigt und nie reserviert')}<p class="note">0 Personen = nicht reservierbar, z. B. für die Theke.</p></div>` : ''}
 <div class="box"><h3>Raum</h3><div class="f"><label>Name<input id="er-name" maxlength="40" value="${esc(room.name)}"></label>${room.whole ? `<label>Personen im ganzen Raum<input id="er-cap" type="number" min="0" max="500" value="${room.cap || 0}"></label>` : ''}</div>
@@ -371,7 +384,7 @@ const edFree = (w, h) => { const L = ed.lay.tables.filter(t => t.r === rm); for 
 const ADDW = { 2: 110, 4: 180, 6: 250, 8: 320 };
 function edAdd(src, n = 4) {
   const w = src ? src.w : ADDW[n] || 180, h = src ? src.h : 100, [x, y] = edFree(w, h);
-  const t = { id: edNewId(), r: rm, x, y, w, h, s: src ? src.s : n }; ed.lay.tables.push(t); ed.sel = t; render(); edPanel();
+  const t = { id: edNewId(), r: rm, x, y, w, h, s: src ? src.s : n, ...(src && src.sh ? { sh: src.sh } : {}) }; ed.lay.tables.push(t); ed.sel = t; render(); edPanel();
 }
 const edInput = e => {
   if (!ed) return; const id = e.target.id, v = e.target.value, t = ed.sel, room = edRoom(), n = Math.round(+v) || 0;
@@ -393,6 +406,7 @@ const edClick = e => {
   if (!ed) return; const id = e.target.id, room = edRoom(), add = e.target.closest('[data-add]');
   if (add) edAdd(null, +add.dataset.add);
   if ((id === 'et-minus' || id === 'et-plus') && ed.sel && !ed.sel.fix) { ed.sel.s = clamp(ed.sel.s + (id === 'et-plus' ? 1 : -1), 0, 200); $('et-s').value = ed.sel.s; render(); }
+  if (id === 'et-shape' && ed.sel) { if (ed.sel.sh === 'r') delete ed.sel.sh; else ed.sel.sh = 'r'; render(); edPanel(); }
   if (id === 'et-copy' && ed.sel) edAdd(ed.sel);
   if (id === 'et-del' && ed.sel) { ed.lay.tables = ed.lay.tables.filter(t => t !== ed.sel); ed.sel = null; render(); edPanel(); }
   if (id === 'er-add') { let n = 1; while (ed.lay.rooms.some(r => r.id === 'R' + n)) n++; ed.lay.rooms.push({ id: 'R' + n, name: 'Neuer Raum' }); rm = 'R' + n; ed.sel = null; render(); edPanel(); $('er-name').select(); }

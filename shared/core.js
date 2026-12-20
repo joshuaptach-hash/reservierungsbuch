@@ -34,7 +34,7 @@ export function cleanLayout(x) {
   const tables = x.tables.slice(0, 300).map(t => ({
     id: str(t.id, 12), r: str(t.r, 8), x: Math.round(num(t.x)), y: Math.round(num(t.y)),
     w: Math.max(20, Math.round(num(t.w))), h: Math.max(20, Math.round(num(t.h))),
-    s: Math.max(0, Math.min(200, Math.round(num(t.s)))), ...(t.fix ? { fix: 1 } : {}),
+    s: Math.max(0, Math.min(200, Math.round(num(t.s)))), ...(t.fix ? { fix: 1 } : {}), ...(t.sh === 'r' ? { sh: 'r' } : {}),
   })).filter(t => t.id && !/[.\/\[\]*`~]/.test(t.id) && !t.id.startsWith('room-') && ids.has(t.r) && !seen.has(t.id) && seen.add(t.id));
   return rooms.length ? { rooms, tables } : null;
 }

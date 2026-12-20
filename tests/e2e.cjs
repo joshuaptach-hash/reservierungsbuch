@@ -227,6 +227,8 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(await chef.inputValue('#et-s') === '4', 'neuer Tisch hat vier Plätze');
   await chef.fill('#et-id', 'T99'); await chef.click('#et-plus'); await chef.click('#et-plus'); await chef.click('#et-minus');
   ok(await chef.inputValue('#et-s') === '5' && /5 Pers\./.test(await chef.textContent('#plan')), 'Personen lassen sich mit Plus und Minus ändern', await chef.inputValue('#et-s'));
+  ok(await chef.locator('#plan g[data-i]').last().locator('rect').count() === 6, 'Tisch zeigt so viele Stühle wie Personen');
+  await chef.click('#et-shape'); ok(await chef.locator('#plan g[data-i]').last().locator('circle').count() === 5 && /Rund/.test(await chef.textContent('#et-shape')), 'Tisch lässt sich rund machen');
   const eb = await chef.locator('#edbar').boundingBox(), pb = await chef.locator('#plan').boundingBox(), vp = chef.viewportSize();
   ok(eb.y + eb.height <= pb.y + 12 && pb.height <= vp.height, 'Leiste steht über dem Plan und der Plan passt auf den Bildschirm', [eb, pb, vp]);
   const lastRect = () => chef.evaluate(() => { const r = [...document.querySelectorAll('#plan g[data-i] rect')].pop(); return [+r.getAttribute('x'), +r.getAttribute('y')]; });
@@ -243,7 +245,7 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   await chef.click('#ed-save');
   const lay = await until(async () => { const t = (await db.doc('tenants/sportheim').get()).data(); return t.layout.tables.some(x => x.id === 'T99') ? t : null; }) || { layout: { tables: [] }, cfg: { seats: {} } };
   const t99 = lay.layout.tables.find(x => x.id === 'T99') || {};
-  ok(t99.s === 5 && t99.x === after[0] && t99.y === after[1] && lay.cfg.seats.T99 === 5 && lay.layout.tables.length === 29, 'Raumplan gespeichert', t99);
+  ok(t99.sh === 'r' && t99.s === 5 && t99.x === after[0] && t99.y === after[1] && lay.cfg.seats.T99 === 5 && lay.layout.tables.length === 29, 'Raumplan gespeichert', t99);
   ok(await chef.isVisible('#f2') && await chef.isHidden('#ed') && (await chef.textContent('#plan')).includes('T99'), 'zurück im Tischplan mit neuem Tisch');
   await kell.waitForFunction(() => document.getElementById('plan').textContent.includes('T99'), null, { timeout: 8000 }).catch(() => {});
   ok((await kell.textContent('#plan')).includes('T99'), 'neuer Tisch erscheint auf dem anderen Gerät');
