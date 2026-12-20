@@ -223,6 +223,22 @@ nav .sm{display:inline}
 #vChef.editing .plan{outline:3px dashed var(--mid);outline-offset:2px}
 #vChef.editing #plan{touch-action:none;user-select:none;-webkit-user-select:none}
 #vChef.editing #plan g{cursor:grab}
+#edbar{position:sticky;top:0;z-index:6;background:var(--bg);padding:8px 0 6px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.edrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:52px}
+.edrow+.edrow{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.edrow .grow{flex:1 1 0}
+.edrow .edl{font-weight:600;font-size:16px}
+.edrow .hint{font-weight:400;color:var(--mid)}
+.edrow .bbtn{flex:none}
+.edrow .add{min-width:58px;padding:0 10px;font-size:18px}
+.edname{display:flex;align-items:center;gap:8px;margin:0;font-weight:600;font-size:16px}
+.edname input{width:110px;height:48px;font-weight:700;font-size:18px;margin:0}
+.step{display:flex;align-items:center;gap:6px}
+.step .bbtn{width:52px;padding:0;font-size:28px;line-height:1;border-radius:50%}
+.step input{width:64px;height:48px;text-align:center;font-weight:800;font-size:22px;margin:0;padding:0;-moz-appearance:textfield}
+.step input::-webkit-outer-spin-button,.step input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#vChef.editing .plan svg{max-height:calc(100vh - 190px);max-height:calc(100dvh - 190px)}
+@media(max-width:560px){.edrow .edl:not(.hint){font-size:14px}.edrow .add{min-width:48px}.edname input{width:84px}#vChef.editing .plan svg{max-height:none}}
 #ed .box{border:2px solid var(--ink);border-radius:12px;padding:14px 16px;margin:12px 0}
 #ed h3{margin:0 0 6px;font-size:18px}
 #ed .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;align-items:end}
@@ -317,7 +333,8 @@ nav .sm{display:inline}
 <div class="kpi" id="kpi"></div>
 <h2>Raum</h2>
 <div class="scroll" id="rooms"></div>
-<div class="copy"><button type="button" class="bbtn" id="edstart" hidden>Raumplan bearbeiten</button></div>
+<div class="copy"><button type="button" class="bbtn" id="edstart" hidden>Tische bearbeiten</button></div>
+<div id="edbar" hidden></div>
 <div class="plan"><svg id="plan" viewBox="0 0 1180 960" role="img" aria-label="Raumplan"></svg></div>
 <div class="legend"><span><i style="background:var(--tab)"></i>frei</span><span><i style="background:var(--g)"></i>reserviert</span><span><i style="background:var(--mid)"></i>Stammtisch</span><span><i style="background:transparent"></i>nicht reservierbar</span></div>
 <p class="note" id="plannote"></p>

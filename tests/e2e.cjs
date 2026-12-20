@@ -224,7 +224,11 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   await chef.click('#rooms [data-rm="W"]'); await chef.click('#edstart');
   ok(await chef.isHidden('#f2') && await chef.isHidden('#kpi') && await chef.isVisible('#ed-save'), 'Bearbeiten blendet den Rest aus');
   await chef.click('#et-add'); ok(await chef.inputValue('#et-id') === '67', 'neuer Tisch bekommt die nächste Nummer', await chef.inputValue('#et-id'));
-  await chef.fill('#et-id', 'T99'); await chef.fill('#et-s', '5');
+  ok(await chef.inputValue('#et-s') === '4', 'neuer Tisch hat vier Plätze');
+  await chef.fill('#et-id', 'T99'); await chef.click('#et-plus'); await chef.click('#et-plus'); await chef.click('#et-minus');
+  ok(await chef.inputValue('#et-s') === '5' && /5 Pers\./.test(await chef.textContent('#plan')), 'Personen lassen sich mit Plus und Minus ändern', await chef.inputValue('#et-s'));
+  const eb = await chef.locator('#edbar').boundingBox(), pb = await chef.locator('#plan').boundingBox(), vp = chef.viewportSize();
+  ok(eb.y + eb.height <= pb.y + 12 && pb.height <= vp.height, 'Leiste steht über dem Plan und der Plan passt auf den Bildschirm', [eb, pb, vp]);
   const lastRect = () => chef.evaluate(() => { const r = [...document.querySelectorAll('#plan g[data-i] rect')].pop(); return [+r.getAttribute('x'), +r.getAttribute('y')]; });
   const g = chef.locator('#plan g[data-i]').last(); await g.scrollIntoViewIfNeeded(); const bb = await g.boundingBox();
   const before = await lastRect();
@@ -233,7 +237,8 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(after[0] > before[0] && after[1] > before[1] && after[0] % 10 === 0, 'Tisch lässt sich ziehen und rastet ein', [before, after]);
   const hb = await chef.locator('#plan [data-h]').boundingBox();
   await chef.mouse.move(hb.x + 8, hb.y + 8); await chef.mouse.down(); await chef.mouse.move(hb.x + 68, hb.y + 8, { steps: 4 }); await chef.mouse.up();
-  ok(+(await chef.inputValue('#et-w')) > 180, 'Größe lässt sich am Eck ziehen', await chef.inputValue('#et-w'));
+  const wNow = await chef.evaluate(() => +[...document.querySelectorAll('#plan g[data-i] rect')].pop().getAttribute('width'));
+  ok(wNow > 180, 'Größe lässt sich am Punkt ziehen', wNow);
   if (process.env.SHOTS) await chef.screenshot({ path: process.env.SHOTS + '/editor.png', fullPage: true });
   await chef.click('#ed-save');
   const lay = await until(async () => { const t = (await db.doc('tenants/sportheim').get()).data(); return t.layout.tables.some(x => x.id === 'T99') ? t : null; }) || { layout: { tables: [] }, cfg: { seats: {} } };
@@ -242,7 +247,8 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(await chef.isVisible('#f2') && await chef.isHidden('#ed') && (await chef.textContent('#plan')).includes('T99'), 'zurück im Tischplan mit neuem Tisch');
   await kell.waitForFunction(() => document.getElementById('plan').textContent.includes('T99'), null, { timeout: 8000 }).catch(() => {});
   ok((await kell.textContent('#plan')).includes('T99'), 'neuer Tisch erscheint auf dem anderen Gerät');
-  await chef.click('#edstart'); await chef.click('#et-add'); await chef.fill('#et-id', 't99'); await chef.click('#ed-save');
+  await chef.click('#edstart'); await chef.click('#edbar [data-add="8"]');
+  ok(await chef.inputValue('#et-s') === '8', 'Tisch für 8 Personen mit einem Tipp'); await chef.fill('#et-id', 't99'); await chef.click('#ed-save');
   ok(/gibt es doppelt/.test(await chef.textContent('#ed-err')), 'doppelte Tischnummer wird abgelehnt'); await chef.click('#ed-cancel');
   ok((await db.doc('tenants/sportheim').get()).data().layout.tables.length === 29, 'Abbrechen ändert nichts');
   await chef.click('#edstart'); await chef.click('#er-add'); await chef.fill('#er-name', 'Saal'); await chef.check('#er-whole'); await chef.fill('#er-cap', '50'); await chef.click('#et-add'); await chef.click('#ed-save');
