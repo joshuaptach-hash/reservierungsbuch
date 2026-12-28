@@ -47,6 +47,11 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok((await api('/admin/tenants', {})).status === 401, 'ohne Anmeldung keine Verwaltung');
 
   await db.doc('tenants/sportheim').set({ cfg: { mail: 'info@sportheim.test' } }, { merge: true });
+  // Die Vorlage hat einen Biergarten. Für die Prüfungen zu komplett buchbaren Räumen steht hier noch die alte Kegelbahn,
+  // sie wird in 7c wie beim echten Betrieb durch den Biergarten ersetzt.
+  const tpl = (await db.doc('tenants/sportheim').get()).data().layout, bg = tpl.tables.filter(t => t.r === 'B');
+  ok(tpl.rooms.some(r => r.name === 'Biergarten' && r.off === 1) && bg.length === 10 && !tpl.rooms.some(r => r.name === 'Kegelbahn'), 'Vorlage Sportheim hat einen Biergarten mit zehn Tischen', tpl.rooms);
+  await db.doc('tenants/sportheim').update({ layout: { rooms: tpl.rooms.map(r => r.id === 'B' ? { id: 'K', name: 'Kegelbahn', whole: 1, cap: 12, only: 1, art: 'kegel', guestSub: 'ganze Bahn' } : r), tables: tpl.tables.filter(t => t.r !== 'B') } });
   const mailsTo = async to => (await db.collection('mail').where('to', '==', to).get()).docs.map(x => x.data());
   console.log('2 Gäste-Schnittstelle');
   const info = await api('/t/sportheim');
@@ -264,6 +269,61 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   await chef.waitForSelector('#saved:not([hidden])');
   const cfg = await until(async () => { const c = (await db.doc('tenants/sportheim').get()).data().cfg; return c.reqMin === 12 ? c : null; }) || {seats:{}}; ok(cfg.seats['66'] === 2 && cfg.reqMin === 12 && cfg.mail === 'info@sportheim.test' && cfg.seats.T99 === 5, 'Einstellungen gespeichert', [cfg.seats['66'], cfg.reqMin, cfg.mail]);
   ok((await api('/t/sportheim')).reqFrom === 11, 'Anfrage-Grenze für Gäste: größter Tisch + 1', (await api('/t/sportheim')).reqFrom);
+  console.log('7c Kegelbahn durch Biergarten ersetzen');
+  await chef.evaluate(() => { location.hash = '#plan'; }); await chef.click('#edstart'); await chef.click('#rooms [data-rm="K"]');
+  const vor = (await db.doc('tenants/sportheim').get()).data().layout; await chef.click('#er-bier');
+  ok((await chef.$$('#plan g[data-i]')).length === 10, 'Biergarten zeigt zehn Tische');
+  await chef.click('#et-add'); ok(await chef.inputValue('#et-id') === 'B11', 'neuer Tisch im Biergarten heißt B11', await chef.inputValue('#et-id')); await chef.click('#et-del');
+  if (process.env.SHOTS) await chef.screenshot({ path: process.env.SHOTS + '/biergarten-editor.png', fullPage: true });
+  await chef.click('#ed-save');
+  const nach = await until(async () => { const l = (await db.doc('tenants/sportheim').get()).data().layout; return l.rooms.some(r => r.name === 'Biergarten') ? l : null; }) || { rooms: [], tables: [] };
+  const rest = l => JSON.stringify(l.tables.filter(t => !/^B\d/.test(t.id)).map(t => [t.id, t.r, t.x, t.y, t.w, t.h]));
+  ok(!nach.rooms.some(r => r.id === 'K') && nach.rooms.length === vor.rooms.length && rest(nach) === rest(vor), 'andere Räume bleiben unverändert', nach.rooms);
+  ok((await chef.inputValue('#tb2')) === '' && /B10/.test(await chef.textContent('#tb2')), 'Personal kann Biergartentische von Hand wählen');
+  const iw = await api('/t/sportheim');
+  ok(!iw.arts.some(a => /Kegel|Biergarten/.test(a.label + a.sub)), 'Gäste sehen weder Kegelbahn noch Biergarten', iw.arts);
+  ok((await api(`/t/sportheim/slots?d=${D}&p=6&art=room-K`)).status === 400, 'Kegelbahn ist online nicht mehr buchbar');
+  const D2 = addDays(D, 14); let letzte = 0;
+  for (let i = 0; i < 30 && letzte !== 409; i++) letzte = (await api('/t/sportheim/book', { method: 'POST', ip: '10.8.0.' + (i + 1), body: { d: D2, t: T, p: 2, art: 'tisch', n: 'Voll ' + i, ph: '0681 555' + (2000 + i) } })).status;
+  const voll = (await db.collection('tenants/sportheim/bookings').where('d', '==', D2).get()).docs.map(x => x.data().tb);
+  ok(letzte === 409 && voll.length > 10 && !voll.some(x => /^B\d/.test(x)), 'Online-Gäste landen nie im Biergarten, auch wenn drinnen alles voll ist', [letzte, voll.length]);
+  await chef.click('#edstart'); await chef.click('#rooms [data-rm="B"]'); await chef.uncheck('#er-off'); await chef.click('#ed-save');
+  ok(await until(async () => /Biergarten/.test((await api('/t/sportheim')).arts[0].sub)), 'ohne den Haken wird der Biergarten online buchbar');
+  await chef.click('#edstart'); await chef.click('#rooms [data-rm="B"]'); await chef.check('#er-off'); await chef.click('#ed-save');
+  if (process.env.SHOTS) { await chef.click('#rooms [data-rm="B"]'); await chef.waitForTimeout(8500); await chef.screenshot({ path: process.env.SHOTS + '/biergarten.png', fullPage: true }); }
+  await chef.evaluate(() => { location.hash = '#einstellungen'; });
+  console.log('7d Reservierung umsetzen, Tischnummer ändern');
+  const D3 = [1, 2, 3, 4, 5, 6].map(i => addDays(D, i)).find(d => info.h[new Date(d + 'T12:00:00Z').getUTCDay()][0]), wer = async n => (await db.collection('tenants/sportheim/bookings').where('n', '==', n).get()).docs.map(x => x.data().tb).join();
+  await db.doc('tenants/sportheim/bookings/mv1').set({ d: D3, t: T, p: 3, n: 'Umzug', ph: '', em: '', msg: '', s: 'Buch', tb: '6', tx: '', c: 1, a: false });
+  await db.doc('tenants/sportheim/bookings/mv2').set({ d: D3, t: T, p: 2, n: 'Nachbar', ph: '', em: '', msg: '', s: 'Buch', tb: '5', tx: '', c: 1, a: false });
+  await kell.evaluate(() => { location.hash = '#plan'; }); await kell.click(`#days2 [data-d="${D3}"]`);
+  await kell.waitForSelector('#list .res:has-text("Umzug")'); await kell.click('#list .res:has-text("Umzug") [data-mv]');
+  ok(/neuen Tisch/.test(await kell.textContent('#tinfo')), 'Personal kann den Tisch wechseln');
+  if (process.env.SHOTS) await kell.screenshot({ path: process.env.SHOTS + '/wechsel.png', fullPage: true });
+  await kell.click('#plan [data-tb="4"]'); await kell.click('#mv-ok');
+  ok(await until(async () => await wer('Umzug') === '4'), 'aus Tisch 6 wird Tisch 4', await wer('Umzug'));
+  await kell.click('#toast'); ok(await until(async () => await wer('Umzug') === '6'), 'Wechsel lässt sich zurücknehmen', await wer('Umzug'));
+  await kell.click('#list .res:has-text("Umzug") [data-mv]'); kell.once('dialog', () => {}); await kell.click('#plan [data-tb="5"]');
+  ok(await until(async () => await wer('Umzug') === '5' && await wer('Nachbar') === '6'), 'belegter Tisch: beide tauschen', [await wer('Umzug'), await wer('Nachbar')]);
+  if (process.env.SHOTS) await kell.screenshot({ path: process.env.SHOTS + '/farben.png', fullPage: true });
+  ok(await kell.evaluate(() => document.querySelectorAll('datalist#tnames option').length) > 20, 'Tischvorschläge im Reservierungsbuch');
+  const alle = async n => (await db.collection('tenants/sportheim/bookings').where('n', '==', n).get()).docs.map(x => [x.data().tb, ...(x.data().tm || [])].join('+')).join();
+  await kell.click('#list .res:has-text("Umzug") [data-mv]'); for (const u of ['5', '4', '3']) await kell.click(`#plan [data-tb="${u}"]`);
+  ok(/Tisch 5 \+ 4 \+ 3.*14 Plätze/.test(await kell.textContent('#tinfo')), 'mehrere Tische auswählbar', await kell.textContent('#tinfo'));
+  await kell.click('#plan [data-tb="3"]'); await kell.click('#mv-ok');
+  ok(await until(async () => await alle('Umzug') === '5+4'), 'eine Reservierung belegt zwei Tische', await alle('Umzug'));
+  ok(await kell.$$eval('#plan [data-tb="4"], #plan [data-tb="5"]', g => g.every(x => /Umzug/.test(x.textContent))), 'beide Tische sind im Plan belegt');
+  if (process.env.SHOTS) await kell.screenshot({ path: process.env.SHOTS + '/mehrere.png', fullPage: true });
+  await toDay(kell, D3); await kell.click('#vBuch tr.ln[data-e]:has-text("Umzug")');
+  ok(await kell.inputValue('#e-tb') === '5 + 4', 'Buch zeigt beide Tische'); await kell.fill('#e-tb', '5 + 3'); await kell.click('#e-save');
+  ok(await until(async () => await alle('Umzug') === '5+3'), 'mehrere Tische auch im Buch eintippen', await alle('Umzug'));
+  const frei = async () => (await api('/t/sportheim/book', { method: 'POST', ip: '10.7.0.' + Math.ceil(Math.random() * 250), body: { d: D3, t: T, p: 6, art: 'tisch', n: 'Sechser', ph: '0681 5559' + Math.floor(100 + Math.random() * 899) } })).status;
+  for (let i = 0; i < 30 && await frei() === 200; i++); ok(!(await alle('Sechser')).split(',').includes('3') && (await alle('Sechser')).length > 5, 'Online-Buchung lässt den zweiten Tisch aus', await alle('Sechser'));
+  await chef.evaluate(() => { location.hash = '#plan'; }); await chef.click('#rooms [data-rm]'); await chef.click('#edstart');
+  const tippe = async nr => { const b = await chef.locator(`#plan g[aria-label="Tisch ${nr}"] rect`).last().boundingBox(); await chef.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  await tippe('5'); await chef.fill('#et-id', '6x'); await tippe('6'); await chef.fill('#et-id', '5'); await tippe('6x'); await chef.fill('#et-id', '6'); await chef.click('#ed-save');
+  ok(await until(async () => await wer('Umzug') === '6' && await wer('Nachbar') === '5'), 'Tischnummern getauscht: Reservierungen ziehen mit', [await wer('Umzug'), await wer('Nachbar')]);
+  await chef.evaluate(() => { location.hash = '#einstellungen'; });
   // Mitarbeiter entfernen sperrt sofort
   await chef.click('#members [data-rm-mem]'); await chef.waitForFunction(() => document.querySelectorAll('#members .mem').length === 1);
   ok(await fsGet('tenants/sportheim/bookings', kellTok) === 403, 'entfernter Mitarbeiter hat keinen Zugriff mehr');

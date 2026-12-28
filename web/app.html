@@ -11,19 +11,19 @@
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <style>
-:root{color-scheme:light;--bg:#fff;--ink:#111;--on:#fff;--g:var(--ink);--g2:#f1f1f1;--red:var(--ink);--mid:#8a8a8a;--sel:#8a8a8a;--line:#cfcfcf;--floor:#f3f3f3;--tab:#fff;--chair:#a9a9a9}
+:root{color-scheme:light;--bg:#fff;--ink:#111;--on:#fff;--g:#1b7a3e;--g2:#eef5f0;--red:#c62828;--occ:#c62828;--mid:#757575;--sel:#e69500;--line:#cfcfcf;--floor:#f3f3f3;--tab:#fff;--chair:#5aa674;--free2:#e6f4ea;--occ2:#fbe3e3}
 /* Immer hell, auch wenn Tablet oder App auf dunkel stehen */
 :root,:root[data-theme=light],:root[data-theme=dark]{color-scheme:only light}
 html,body{background:#fff;color:#111}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
-header{background:var(--bg);color:var(--ink);padding:20px max(16px,5vw) 0;border-bottom:2px solid var(--ink)}
+header{background:var(--bg);color:var(--ink);padding:20px max(16px,5vw) 0;border-bottom:2px solid var(--g)}
 h1{font:800 clamp(32px,7vw,48px)/1.05 system-ui,Roboto,sans-serif;margin:0 0 4px}
 header p{margin:0 0 16px;opacity:.65}
 nav{display:flex;gap:6px;overflow-x:auto}
 nav a{flex:none;color:var(--ink);text-decoration:none;padding:12px 14px;border-radius:8px 8px 0 0;font-weight:600;background:var(--g2)}
-nav a.on{background:var(--ink);color:var(--on)}
+nav a.on{background:var(--g);color:var(--on)}
 nav .sm{display:none}
 main{padding:20px max(16px,5vw) 40px;max-width:900px}
 #vBuch{max-width:1500px}
@@ -31,7 +31,7 @@ h2{font:800 24px/1.1 system-ui,Roboto,sans-serif;margin:22px 0 10px}
 .scroll{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
 .chip{flex:none;scroll-snap-align:start;min-width:64px;min-height:56px;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;font:600 15px/1.2 system-ui,Roboto,sans-serif;cursor:pointer;padding:6px 10px}
 .chip small{display:block;font-weight:400;font-size:13px;opacity:.75}
-.chip.on{background:var(--ink);border-color:var(--ink);color:var(--on)}
+.chip.on{background:#e3f2e8;border-color:var(--g);color:var(--ink)}
 .chip:disabled{opacity:.35;cursor:not-allowed}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
 .step{display:flex;align-items:center;gap:14px}
@@ -39,13 +39,13 @@ h2{font:800 24px/1.1 system-ui,Roboto,sans-serif;margin:22px 0 10px}
 .step b{font-size:28px;min-width:2ch;text-align:center}
 label{display:block;font-weight:600;margin:12px 0 4px}
 input,select,textarea{width:100%;font:16px system-ui,Roboto,sans-serif;padding:12px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
-.go{margin-top:18px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--ink);color:var(--on);font:800 18px system-ui,Roboto,sans-serif;cursor:pointer}
-.go.alt{background:var(--bg);color:var(--ink);border:2px solid var(--ink)}
+.go{margin-top:18px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--g);color:var(--on);font:800 18px system-ui,Roboto,sans-serif;cursor:pointer}
+.go.alt{background:var(--bg);color:var(--ink);border:2px solid var(--g)}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--mid);outline-offset:2px}
 .ok{background:var(--g2);border-left:6px solid var(--g);padding:16px;border-radius:10px;margin-top:18px}
-.warn{border-left-style:dashed}
+.warn{border-left-color:var(--red)}
 .kpi{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px}
-.kpi div b{display:block;font:800 40px/1 system-ui,Roboto,sans-serif;color:var(--g)}
+.kpi div b{display:block;font:800 40px/1 system-ui,Roboto,sans-serif}
 .plan{background:var(--floor);border-radius:14px;padding:8px}
 .plan svg{display:block;width:100%;height:auto}
 .plan text{font:800 34px system-ui,Roboto,sans-serif;text-anchor:middle;dominant-baseline:middle;pointer-events:none}
@@ -58,6 +58,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .res .w{flex:1}
 .tag{font-size:13px;padding:2px 8px;border-radius:20px;background:var(--g2);margin-right:4px}
 .res button,.link{border:0;background:none;color:var(--red);font:600 16px system-ui,Roboto,sans-serif;min-height:44px;cursor:pointer;padding:0}
+.link{color:var(--g)}
+.res button[data-mv]{color:var(--g)}
+.res .acts{display:flex;gap:4px 18px;flex-wrap:wrap;justify-content:flex-end}
 .note{font-size:13px;opacity:.7}
 .hrs{display:grid;grid-template-columns:44px 64px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center;margin:6px 0}
 .hrs input[type=checkbox]{width:24px;height:24px;accent-color:var(--g)}
@@ -65,9 +68,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
 .seats label{margin:0;font-weight:600;font-size:14px}
 #saved{color:var(--g);font-weight:600}
-#badge:not(:empty){background:var(--ink);color:var(--on);border-radius:10px;padding:1px 7px;font-size:13px;margin-left:4px}
+#badge:not(:empty){background:var(--red);color:var(--on);border-radius:10px;padding:1px 7px;font-size:13px;margin-left:4px}
 nav a.on #badge{background:var(--on);color:var(--ink)}
-.widget{display:block;border:2px solid var(--ink);border-radius:12px;padding:14px 16px;color:var(--ink);text-decoration:none;margin:4px 0 8px}
+.widget{display:block;border:2px solid var(--red);border-radius:12px;padding:14px 16px;color:var(--ink);text-decoration:none;margin:4px 0 8px}
 .widget b{font-size:20px}
 .card{border:2px solid var(--ink);border-radius:12px;padding:16px;margin:12px 0}
 .card.done{border-style:dashed;opacity:.75}
@@ -75,18 +78,19 @@ nav a.on #badge{background:var(--on);color:var(--ink)}
 .card h3{margin:6px 0 4px;font-size:20px}
 .card q{display:block;margin:8px 0;font-style:italic}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row>*{flex:1 1 140px}
-.btn{min-height:48px;border-radius:10px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);font:700 16px system-ui,Roboto,sans-serif;cursor:pointer}
-.btn.pri{background:var(--ink);color:var(--on)}
+.btn{min-height:48px;border-radius:10px;border:2px solid var(--g);background:var(--bg);color:var(--ink);font:700 16px system-ui,Roboto,sans-serif;cursor:pointer}
+.btn.pri{background:var(--g);color:var(--on)}
 .units{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:8px}
 .u{display:flex;gap:8px;align-items:center;font-weight:400;font-size:14px;margin:0;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:44px}
-.u input{width:20px;height:20px;flex:none;accent-color:var(--ink)}
+.u input{width:20px;height:20px;flex:none;accent-color:var(--g)}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--on);border-radius:12px;padding:14px 16px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.25);z-index:9}
 /* Reservierungsbuch: schlichte Tagesliste */
 #vBuch{max-width:1240px;padding-top:14px}
 .btools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-.bbtn{min-height:48px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:600 16px system-ui,Roboto,sans-serif;padding:0 18px;cursor:pointer}
-.bbtn.pri{background:var(--ink);color:var(--on)}
+.bbtn{min-height:48px;border:2px solid var(--g);border-radius:10px;background:var(--bg);color:var(--ink);font:600 16px system-ui,Roboto,sans-serif;padding:0 18px;cursor:pointer}
+.bbtn:disabled{opacity:.4;cursor:not-allowed}
+.bbtn.pri{background:var(--g);color:var(--on)}
 .btools .note{flex:1 1 260px}
 .bk{display:block}
 #leafR{display:none}
@@ -100,7 +104,7 @@ summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weig
 .cal b{font-weight:600;color:var(--mid);line-height:24px}
 .cal button{border:0;border-radius:6px;background:none;color:var(--ink);font:inherit;width:36px;height:32px;padding:0;cursor:pointer}
 .cal button.has{font-weight:800}
-.cal button.on{background:var(--ink);color:var(--on)}
+.cal button.on{background:var(--g);color:var(--on)}
 .cal button:focus-visible{outline:2px solid var(--mid)}
 .lines{width:100%;border-collapse:collapse;table-layout:fixed;font-size:18px}
 .lines th{text-align:left;font:600 14px system-ui,Roboto,sans-serif;color:var(--mid);padding:8px 10px;border-bottom:2px solid var(--ink)}
@@ -245,7 +249,7 @@ nav .sm{display:inline}
 #ed .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;align-items:end}
 #ed .f label{margin:0;font-size:14px}
 #ed .ck{display:flex;gap:10px;align-items:center;font-weight:400;margin:8px 0;min-height:36px}
-#ed .ck input{width:22px;height:22px;flex:none;accent-color:var(--ink)}
+#ed .ck input{width:22px;height:22px;flex:none;accent-color:var(--g)}
 </style>
 </head>
 <body>
@@ -309,7 +313,7 @@ nav .sm{display:inline}
 <label for="sslug">Kurzname für die Adresse</label><input id="sslug" required maxlength="31" pattern="[a-z0-9][a-z0-9-]+" placeholder="z. B. linde">
 <label for="sowner">E-Mail des Inhabers</label><input id="sowner" type="email" required>
 <label for="sphone">Telefon des Betriebs (für Gäste, optional)</label><input id="sphone" type="tel" maxlength="40">
-<label for="slay">Raumplan</label><select id="slay"><option value="standard">Standard (ein Raum, zehn Tische)</option><option value="sportheim">Sportheim (Wirtschaft, Nebenzimmer, Kegelbahn)</option></select>
+<label for="slay">Raumplan</label><select id="slay"><option value="standard">Standard (ein Raum, zehn Tische)</option><option value="sportheim">Sportheim (Wirtschaft, Nebenzimmer, Biergarten)</option></select>
 <button class="go alt" type="submit">Betrieb anlegen</button>
 </form>
 <p class="ok" id="smsg" hidden></p>
@@ -337,7 +341,7 @@ nav .sm{display:inline}
 <div class="copy"><button type="button" class="bbtn" id="edstart" hidden>Tische bearbeiten</button></div>
 <div id="edbar" hidden></div>
 <div class="plan"><svg id="plan" viewBox="0 0 1180 960" role="img" aria-label="Raumplan"></svg></div>
-<div class="legend"><span><i style="background:var(--tab)"></i>frei</span><span><i style="background:var(--g)"></i>reserviert</span><span><i style="background:var(--mid)"></i>Stammtisch</span><span><i style="background:transparent"></i>nicht reservierbar</span></div>
+<div class="legend"><span><i style="background:var(--free2);border:2px solid var(--chair)"></i>frei</span><span><i style="background:var(--occ2);border:2px solid var(--occ)"></i>reserviert</span><span><i style="background:var(--mid)"></i>Stammtisch</span><span><i style="background:transparent"></i>nicht reservierbar</span></div>
 <p class="note" id="plannote"></p>
 <div id="ed" hidden></div>
 <div class="ok" id="tinfo"></div>
@@ -365,7 +369,7 @@ nav .sm{display:inline}
 <span class="note">Auf „+ Reservierung eintragen“ tippen. Zum Ändern auf einen Eintrag tippen. Zum Blättern wischen.</span>
 </div>
 <div class="bk" id="book"><section class="leaf" id="leafL"></section><section class="leaf" id="leafR"></section></div>
-<datalist id="tlist"></datalist>
+<datalist id="tnames"></datalist>
 </main>
 
 <main id="vSet" hidden>
