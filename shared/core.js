@@ -26,7 +26,7 @@ export function cleanLayout(x) {
   const rooms = x.rooms.slice(0, 12).map(r => ({
     id: str(r.id, 8).replace(/[^A-Za-z0-9]/g, ''), name: str(r.name, 40),
     ...(r.whole ? { whole: 1, cap: Math.max(0, Math.min(500, Math.round(num(r.cap)))) } : {}),
-    ...(r.only ? { only: 1 } : {}), ...(r.req ? { req: 1 } : {}),
+    ...(r.only ? { only: 1 } : {}), ...(r.off ? { off: 1 } : {}), ...(r.req ? { req: 1 } : {}),
     ...(r.art ? { art: str(r.art, 12) } : {}), ...(r.note ? { note: str(r.note, 200) } : {}),
     ...(r.guest ? { guest: str(r.guest, 40) } : {}), ...(r.guestSub ? { guestSub: str(r.guestSub, 40) } : {}),
   })).filter(r => r.id && r.name);
@@ -64,6 +64,7 @@ export function makeCore(layout, cfg, getB) {
   const wholeUnits = () => ROOMS.filter(r => r.whole).map(r => unitOf(r.id));
   const unitName = u => {
     if (!u) return 'ohne Tisch';
+    if (u.startsWith('room-') && !RN[u.slice(5)]) return 'Raum nicht mehr im Plan';
     if (isRoomUnit(u)) { const r = RN[u.slice(5)]; return r.only ? r.name : r.name + ' komplett'; }
     const t = T[u]; return 'Tisch ' + u + (t && rIdx[t.r] > 0 ? ' (' + RN[t.r].name + ')' : '');
   };
@@ -71,16 +72,20 @@ export function makeCore(layout, cfg, getB) {
   const slotsFor = d => { const h = cfg.h[new Date(d + 'T12:00').getDay()]; return h && h[0] && min(h[1]) <= min(h[2]) ? times(h[1], h[2]) : []; };
   const near = (b, t) => Math.abs(min(b.t) - min(t)) < DUR;
   // Konflikt: gleicher Tisch, oder ganzer Raum gegen Tisch im selben Raum
-  const clash = (b, u) => !!b.tb && (b.tb === u || (u.startsWith('room-') && roomOf(b.tb) === roomOf(u)) || (b.tb.startsWith('room-') && roomOf(b.tb) === roomOf(u)));
+  // Eine Reservierung kann mehrere Tische belegen: tb ist der erste, tm sind die weiteren
+  const unitsOf = b => b.tb ? [b.tb].concat(Array.isArray(b.tm) ? b.tm.filter(x => typeof x === 'string' && x) : []) : [];
+  const clash = (b, u) => unitsOf(b).some(v => v === u || ((u.startsWith('room-') || v.startsWith('room-')) && roomOf(v) === roomOf(u)));
   const busy = (d, u, t, skip) => getB().some(b => (skip == null || String(b.id) !== String(skip)) && b.d === d && near(b, t) && clash(b, u));
   const tablesOk = x => !x.fix && seats(x.id) > 0;
-  const fitTables = (d, t, p, skip) => TABLES.filter(x => tablesOk(x) && seats(x.id) >= p && !busy(d, x.id, t, skip)).sort((a, b) => seats(a.id) - seats(b.id) || rIdx[a.r] - rIdx[b.r]);
+  // Räume mit off vergibt weder die Online-Buchung noch die Automatik, nur das Personal von Hand
+  const autoOk = x => tablesOk(x) && !(RN[x.r] || {}).off;
+  const fitTables = (d, t, p, skip) => TABLES.filter(x => autoOk(x) && seats(x.id) >= p && !busy(d, x.id, t, skip)).sort((a, b) => seats(a.id) - seats(b.id) || rIdx[a.r] - rIdx[b.r]);
   const fit = (d, t, p, art) => art === 'tisch' ? fitTables(d, t, p) : (isRoomUnit(art) && p <= seats(art) && !busy(d, art, t) ? [{ id: art }] : []);
-  const maxSeats = () => Math.max(0, ...TABLES.filter(tablesOk).map(x => seats(x.id)));
+  const maxSeats = () => Math.max(0, ...TABLES.filter(autoOk).map(x => seats(x.id)));
   const reqFrom = () => Math.min(cfg.reqMin || 15, maxSeats() + 1);
   const isReq = (art, p) => (isRoomUnit(art) && !!RN[art.slice(5)].req) || (art === 'tisch' && p >= reqFrom());
   // Was Gäste auswählen können
-  const arts = () => [{ id: 'tisch', label: 'Tisch', sub: ROOMS.filter(r => !r.only && TABLES.some(t => t.r === r.id && tablesOk(t))).map(r => r.name).join(' oder ') }]
-    .concat(ROOMS.filter(r => r.whole && seats(unitOf(r.id)) > 0).map(r => ({ id: unitOf(r.id), label: r.guest || r.name, sub: r.guestSub || (r.req ? 'auf Anfrage' : 'komplett'), req: r.req ? 1 : 0, name: r.name })));
-  return { TABLES, ROOMS, T, RN, isUnit, isRoomUnit, roomOf, wholeUnits, unitName, seats, slotsFor, near, clash, busy, tablesOk, fitTables, fit, maxSeats, reqFrom, isReq, arts };
+  const arts = () => [{ id: 'tisch', label: 'Tisch', sub: ROOMS.filter(r => !r.only && TABLES.some(t => t.r === r.id && autoOk(t))).map(r => r.name).join(' oder ') }]
+    .concat(ROOMS.filter(r => r.whole && !r.off && seats(unitOf(r.id)) > 0).map(r => ({ id: unitOf(r.id), label: r.guest || r.name, sub: r.guestSub || (r.req ? 'auf Anfrage' : 'komplett'), req: r.req ? 1 : 0, name: r.name })));
+  return { TABLES, ROOMS, T, RN, isUnit, isRoomUnit, roomOf, wholeUnits, unitName, seats, slotsFor, near, unitsOf, clash, busy, tablesOk, fitTables, fit, maxSeats, reqFrom, isReq, arts };
 }

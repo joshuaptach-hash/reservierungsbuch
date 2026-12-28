@@ -60,7 +60,7 @@ function guestInput(tn, core, q) {
   const now = nowIn(tn.tz), d = str(q.d, 10), p = Math.round(num(q.p)), art = str(q.art, 20) || 'tisch';
   if (!reD.test(d) || d < now.d || d > addDays(now.d, HORIZON)) throw bad('Dieser Tag kann online nicht gebucht werden.');
   if (!(p >= 1 && p <= 500)) throw bad('Bitte die Personenzahl prüfen.');
-  if (art !== 'tisch' && !(core.isRoomUnit(art) && core.seats(art) > 0)) throw bad('Diese Auswahl gibt es nicht.');
+  if (art !== 'tisch' && !core.arts().some(a => a.id === art)) throw bad('Diese Auswahl gibt es nicht.');
   return { now, d, p, art };
 }
 
