@@ -8,7 +8,7 @@ Online-Reservierung für Gäste und ein digitales Reservierungsbuch für Tablet 
 |---|---|---|
 | Kundenseite | `/r/<kurzname>` | Gäste, ohne Anmeldung |
 | Admin-App | `/app` | Inhaber und Personal, mit Anmeldung. Als App auf den Startbildschirm legbar |
-| Server | `/api/...` | prüft Online-Buchungen, verwaltet Betriebe und Mitarbeiter |
+| Server | Supabase Edge Function `api` | prüft Online-Buchungen, verwaltet Betriebe und Mitarbeiter |
 
 - Gäste sehen nur „frei“, „ausgebucht“ oder „Anfrage möglich“. Sie lesen nie direkt aus der Datenbank.
 - Alle Geräte eines Betriebs sehen dieselben Daten, live. Ohne Netz läuft die Admin-App weiter und überträgt später.
@@ -19,28 +19,31 @@ Online-Reservierung für Gäste und ein digitales Reservierungsbuch für Tablet 
 ## Ordner
 
 - `web/` Kundenseite (`guest.html`), Admin-App (`app.html`, `app.js`), Startseite
-- `functions/src/index.js` Server (Cloud Functions, Region Frankfurt)
-- `shared/` Logik für Tische, Zeiten und Konflikte, von Server und App gemeinsam genutzt, dazu Raumplan-Vorlagen
-- `firestore.rules` Zugriffsregeln der Datenbank
-- `tests/e2e.cjs` Gesamttest gegen die lokalen Firebase-Emulatoren
+- `server/api.js` Server, läuft als Supabase Edge Function `api`
+- `supabase/migrations/` Tabellen, Zugriffsregeln (RLS) und Datenbank-Funktionen
+- `shared/` Logik für Tische, Zeiten und Konflikte, von Server und App gemeinsam genutzt, dazu Raumplan-Vorlagen und `site.js` mit der Adresse des Supabase-Projekts
+- `tests/e2e.cjs` Gesamttest gegen die lokale Supabase-Umgebung
 - `legacy/` die frühere Tablet-App ohne Server (Daten nur auf dem Gerät)
+
+Datenbank, Anmeldung, Live-Abgleich und Server liegen bei Supabase (kostenloser Tarif). Die Seiten selbst liegen weiter auf Firebase Hosting, damit die Adressen gleich bleiben.
 
 ## Lokal testen
 
-Braucht Node 22 und Java 21.
+Braucht Node 22, Java 21 (für den lokalen Webserver von Firebase) und Docker.
 
-    npm install && npm install --prefix functions
-    npm test          # baut alles, startet die Emulatoren, prüft alle Abläufe
-    npm run emulators # zum Ausprobieren: http://127.0.0.1:5000/app
+    npm install
+    npm run supabase  # startet Datenbank, Anmeldung und Server lokal
+    npm test          # baut alles, setzt die lokale Datenbank zurück, prüft alle Abläufe
 
 ## Erstes Aufspielen (einmalig)
 
-1. Firebase-Projekt anlegen, Tarif Blaze. Firestore in `europe-west3` (Frankfurt) anlegen. Unter Authentication die Anmeldung mit E-Mail und Passwort einschalten.
-2. Eine Web-App im Projekt anlegen und deren Werte in `web/firebase-config.js` eintragen.
-3. In der Firebase-Konsole unter Authentication das eigene Konto anlegen und die Nutzer-ID (UID) kopieren. Datei `functions/.env.<projekt-id>` anlegen mit `SUPER_UIDS=<UID>`.
-4. Dienstkonto-Schlüssel als Secret `FIREBASE_SERVICE_ACCOUNT` und die Projekt-ID als Variable `FIREBASE_PROJECT_ID` im GitHub-Repository hinterlegen. Ab dann spielt jeder Push auf `main` die neue Version auf.
-5. In Firestore Löschregeln (TTL) für die Sammlungen `ratelimits` und `mail` auf das Feld `exp` setzen.
-6. Mailversand: Zugang eines Mail-Anbieters als Secret hinterlegen, `firebase functions:secrets:set SMTP_URL` (Form `smtps://nutzer:passwort@smtp.anbieter.de:465`), und in `functions/.env.<projekt-id>` den Absender eintragen: `MAIL_FROM=reservierung@deine-domain.de`. Ohne SMTP_URL werden Mails nur vorgemerkt (Sammlung `mail`, Zustand `kein-versand`).
+1. Supabase-Projekt anlegen (Region Europa). Den Inhalt von `supabase/migrations/` im SQL-Editor ausführen oder mit `supabase db push` einspielen.
+2. Unter Authentication die freie Registrierung ausschalten. Als Site URL und Redirect URL die Adresse der App eintragen, zum Beispiel `https://<projekt>.web.app/app`.
+3. Projekt-Adresse und den öffentlichen Schlüssel (publishable key) in `shared/site.js` eintragen.
+4. Unter Authentication das eigene Konto anlegen und dessen Nutzer-ID kopieren. Bei den Edge Functions die Secrets setzen: `SUPER_UIDS=<Nutzer-ID>`, `APP_ORIGINS=https://<projekt>.web.app`, für den Mailversand `SMTP_URL` (Form `smtps://nutzer:passwort@smtp.anbieter.de:465`) und `MAIL_FROM`.
+5. `npm run build`, dann die Funktion `api` aufspielen (`supabase functions deploy api`, ohne JWT-Prüfung) und die Seiten mit `firebase deploy --only hosting`.
+
+Hinweise zum kostenlosen Tarif: Ein Projekt wird nach einer Woche ohne Zugriffe pausiert. Passwort-Mails verschickt Supabase ohne eigenen Mail-Anbieter nicht an Gäste oder Personal, deshalb erzeugt der Inhaber in den Einstellungen einen Passwort-Link.
 
 ## Noch offen
 

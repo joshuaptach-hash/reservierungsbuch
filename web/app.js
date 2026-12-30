@@ -1,24 +1,22 @@
 // Admin-App: Reservierungsbuch, Tischplan, Anfragen, Einstellungen. Alle Geräte eines Betriebs sehen dieselben Daten.
-import { initializeApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'firebase/auth';
-import { initializeFirestore, connectFirestoreEmulator, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, deleteDoc, updateDoc, query, where, getDocs } from 'firebase/firestore';
+import { createClient } from '@supabase/supabase-js';
 import { makeCore, cleanCfg, cleanLayout, DUR, min, hm, pad, reD, reT, reMail, str, num, unitOf } from '../shared/core.js';
-import { firebaseConfig } from './firebase-config.js';
+import { SUPABASE, SUPABASE_LOCAL, ACCOUNT_DOMAIN } from '../shared/site.js';
 import { LAYOUTS, biergarten } from '../shared/layouts.js';
 
 const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
-const fbApp = initializeApp(LOCAL ? { apiKey: 'demo', authDomain: 'demo-resbuch.firebaseapp.com', projectId: 'demo-resbuch' } : firebaseConfig);
-const auth = getAuth(fbApp);
-const db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-if (LOCAL) { connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); connectFirestoreEmulator(db, '127.0.0.1', 8080); }
+const SB = LOCAL ? SUPABASE_LOCAL : SUPABASE;
+const sb = createClient(SB.url, SB.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+const API = SB.url + '/functions/v1/api';
+let session = null; // aktuelle Anmeldung
 
 const $ = i => document.getElementById(i);
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'], ORD = [1, 2, 3, 4, 5, 6, 0];
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const api = async (path, opt = {}) => {
-  const tok = await auth.currentUser.getIdToken();
-  const r = await fetch('/api' + path, { method: opt.method || 'GET', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const tok = ((await sb.auth.getSession()).data.session || {}).access_token;
+  const r = await fetch(API + path, { method: opt.method || 'GET', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: opt.body ? JSON.stringify(opt.body) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) throw new Error(j.message || 'Das hat gerade nicht geklappt.');
   return j;
@@ -37,20 +35,56 @@ const seats = id => core.seats(id), slotsFor = d => core.slotsFor(d), unitName =
 const busy = (d, u, t, skip) => core.busy(d, u, t, skip), tablesOk = x => core.tablesOk(x), fitTables = (d, t, p, skip) => core.fitTables(d, t, p, skip), maxSeats = () => core.maxSeats();
 const isRoom = u => core.isRoomUnit(u);
 
-const status = m => { if (m && !$('vWait').hidden) { $('werr').textContent = m; $('werr').hidden = false; } $('st').textContent = m || (navigator.onLine ? 'Live' : 'Offline · Änderungen werden übertragen, sobald wieder Netz da ist'); };
+const status = m => { if (m && !$('vWait').hidden) { $('werr').textContent = m; $('werr').hidden = false; } const n = outbox.length; $('st').textContent = m || (navigator.onLine && !n ? 'Live' : (navigator.onLine ? '' : 'Offline · ') + (n ? n + (n === 1 ? ' Änderung wird' : ' Änderungen werden') + ' übertragen, sobald Verbindung da ist' : 'Änderungen werden übertragen, sobald wieder Netz da ist')); };
 const fail = e => status('Speichern fehlgeschlagen: ' + (e && e.message || e));
 addEventListener('online', () => status()); addEventListener('offline', () => status());
 
 // ---- Speichern ----
-const col = k => collection(db, 'tenants', tid, k);
+// Jede Änderung kommt zuerst in einen Ausgang im Gerät und wird von dort übertragen. Ohne Netz bleibt sie liegen,
+// bis wieder Verbindung da ist, auch über einen Neustart der App hinweg.
 const plain = o => { const { id, ...x } = o; return JSON.parse(JSON.stringify(x)); };
-const put = (k, o) => {
+const OUTKEY = 'rb-out';
+let outbox = []; try { outbox = JSON.parse(localStorage.getItem(OUTKEY)) || []; } catch (e) { outbox = []; }
+const saveOut = () => { try { localStorage.setItem(OUTKEY, JSON.stringify(outbox)); } catch (e) {} };
+const netErr = e => !navigator.onLine || !e || /fetch|network|load failed/i.test(String(e.message || e));
+let flushing = false, flushT = null;
+async function flush() {
+  if (flushing || !session) return; flushing = true; clearTimeout(flushT);
+  while (outbox.length) {
+    const op = outbox[0]; let error = null;
+    try {
+      if (op.uid !== session.user.id) error = { message: 'anderes Konto', skip: true };
+      else if (op.del) ({ error } = await sb.from(op.k).delete().eq('tenant', op.tid).eq('id', op.id));
+      else if (op.k === 'requests') ({ error } = await sb.from('requests').update({ d: op.d, doc: op.doc }).eq('tenant', op.tid).eq('id', op.id));
+      else ({ error } = await sb.from('bookings').upsert({ tenant: op.tid, id: op.id, d: op.d, doc: op.doc }));
+      if (!error && op.then === 'answered') api(`/t/${op.tid}/requests/${encodeURIComponent(op.id)}/answered`, { method: 'POST' }).catch(() => {});
+    } catch (e) { error = e; }
+    if (error && !error.skip && netErr(error)) { flushT = setTimeout(flush, 5000); break; } // kein Netz: später noch einmal
+    if (error && !error.skip) fail(error);
+    outbox.shift(); saveOut();
+  }
+  flushing = false; status();
+}
+addEventListener('online', flush);
+const send = op => { outbox.push({ ...op, tid, uid: session.user.id }); saveOut(); flush(); };
+// Was noch im Ausgang liegt, gilt schon: frisch geladene Listen werden damit überdeckt
+const overlay = (k, list) => {
+  const L = list.slice();
+  outbox.filter(op => op.k === k && op.tid === tid).forEach(op => {
+    const i = L.findIndex(x => String(x.id) === op.id), o = op.del ? null : (k === 'bookings' ? cleanB : cleanR)(op.id, { ...op.doc, d: op.d });
+    if (i >= 0) { if (o) L[i] = o; else L.splice(i, 1); } else if (o && k === 'bookings') L.push(o);
+  });
+  return L;
+};
+const put = (k, o, then) => {
   mine.add(String(o.id)); if (k === 'bookings' && !o.c) o.c = Date.now();
   if (k === 'bookings' && o.d < FROM) { extra[o.d] = extra[o.d] || []; if (!extra[o.d].includes(o)) extra[o.d].push(o); }
-  setDoc(doc(col(k), String(o.id)), plain(o)).catch(fail);
+  send({ k, id: String(o.id), d: o.d, doc: plain(o), ...(then ? { then } : {}) });
 };
-const drop = (k, id) => { Object.keys(extra).forEach(d => { extra[d] = extra[d].filter(b => String(b.id) !== String(id)); }); deleteDoc(doc(col(k), String(id))).catch(fail); };
-const putCfg = () => updateDoc(doc(db, 'tenants', tid), { cfg: JSON.parse(JSON.stringify(C)) }).catch(fail);
+const drop = (k, id) => { Object.keys(extra).forEach(d => { extra[d] = extra[d].filter(b => String(b.id) !== String(id)); }); send({ k, id: String(id), del: 1 }); };
+const saveTenant = patch => sb.from('tenants').update(JSON.parse(JSON.stringify(patch))).eq('slug', tid).select('slug').then(({ data, error }) => { if (error || !data || !data.length) fail(error || { message: 'keine Berechtigung oder keine Verbindung' }); });
+const putCfg = () => saveTenant({ cfg: C });
+const rowDoc = x => ({ ...x.doc, d: x.d });
 const cleanB = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', ph: str(x.ph), em: reMail.test(x.em || '') ? x.em : '', msg: str(x.msg, 500), s: str(x.s), tb: core.isUnit(x.tb) ? x.tb : '', tm: core.isUnit(x.tb) && Array.isArray(x.tm) ? x.tm.filter(u => core.isUnit(u) && u !== x.tb) : [], tx: str(x.tx) || (x.tb && !core.isUnit(x.tb) ? (String(x.tb).startsWith('room-') ? core.unitName(String(x.tb)) : String(x.tb)) : ''), c: num(x.c), a: !!x.a } : null;
 const cleanR = (id, x) => x && reD.test(x.d) && reT.test(x.t) ? { id, d: x.d, t: x.t, p: Math.max(1, Math.round(num(x.p))), n: str(x.n) || 'Gast', occ: str(x.occ), ph: str(x.ph), em: reMail.test(x.em || '') ? x.em : '', msg: str(x.msg, 500), wish: isRoom(x.wish) ? x.wish : 'tisch', c: num(x.c), st: ['offen', 'angenommen', 'abgelehnt'].includes(x.st) ? x.st : 'offen', why: str(x.why), bids: Array.isArray(x.bids) ? x.bids.map(String) : [], units: Array.isArray(x.units) ? x.units.filter(u => core.isUnit(u)) : [], dc: num(x.dc) } : null;
 const merge = () => { S.b = live.concat(...Object.values(extra)); };
@@ -58,7 +92,7 @@ const merge = () => { S.b = live.concat(...Object.values(extra)); };
 async function needDay(d) {
   if (d >= FROM || extra[d]) return;
   extra[d] = [];
-  try { const sn = await getDocs(query(col('bookings'), where('d', '==', d))); extra[d] = sn.docs.map(x => cleanB(x.id, x.data())).filter(Boolean); merge(); render(); }
+  try { const { data, error } = await sb.from('bookings').select('id,d,doc').eq('tenant', tid).eq('d', d); if (error) throw error; extra[d] = overlay('bookings', data.map(x => cleanB(x.id, rowDoc(x))).filter(Boolean)).filter(b => b.d === d); merge(); render(); }
   catch (e) { delete extra[d]; }
 }
 
@@ -344,7 +378,7 @@ function accept(id) {
   const bad = us.filter(u => busy(r.d, u, r.t)); if (bad.length) { er.hidden = false; er.textContent = bad.map(unitName).join(', ') + ' ist inzwischen belegt.'; return; }
   let left = r.p; const ids = [];
   us.forEach((u, i) => { const p = i === us.length - 1 ? Math.max(1, left) : Math.max(1, Math.min(left, seats(u))); left -= p; const bid = nid() + i, o = { id: bid, d: r.d, t: r.t, p, n: r.n, ph: r.ph, em: r.em || '', msg: r.occ + (r.msg ? ': ' + r.msg : ''), s: 'Anfrage', tb: u, tx: '', a: false }; S.b.push(o); put('bookings', o); ids.push(bid); });
-  r.st = 'angenommen'; r.bids = ids; r.units = us; r.why = $('why-' + id).value.trim(); r.dc = Date.now(); put('requests', r); render();
+  r.st = 'angenommen'; r.bids = ids; r.units = us; r.why = $('why-' + id).value.trim(); r.dc = Date.now(); put('requests', r, 'answered'); render();
 }
 function updSum(rid) {
   const r = S.r.find(r => r.id === rid); if (!r || !$('sum-' + r.id)) return;
@@ -498,7 +532,7 @@ function edSave() {
   const st = {}; L.tables.forEach(t => { st[t.id] = t.s; }); L.rooms.forEach(r => { if (r.whole) st[unitOf(r.id)] = r.cap; });
   const neu = Object.fromEntries(d.tables.filter(t => t.o && t.o !== t.id).map(t => [t.o, t.id])), zieht = S.b.filter(b => unitsOf(b).some(u => neu[u]));
   LAY = L; C = cleanCfg({ ...C, seats: st }, LAY);
-  updateDoc(doc(db, 'tenants', tid), { layout: JSON.parse(JSON.stringify(LAY)), cfg: JSON.parse(JSON.stringify(C)) }).catch(fail);
+  saveTenant({ layout: LAY, cfg: C });
   ed = null; drag = null; $('vChef').classList.remove('editing'); $('ed').hidden = $('edbar').hidden = true; rebuild(); zieht.forEach(b => { b.tb = neu[b.tb] || b.tb; b.tm = (b.tm || []).map(u => neu[u] || u); put('bookings', b); }); drawCfg(); render(); toast('Raumplan gespeichert.');
 }
 $('edstart').onclick = edStart;
@@ -537,7 +571,7 @@ document.addEventListener('click', e => {
   if (x) { const id = x.dataset.x, old = S.b.find(b => String(b.id) === id); S.b = S.b.filter(b => String(b.id) !== id); drop('bookings', id); render(); if (old) { undo = () => { S.b.push(old); put('bookings', old); render(); }; toast(`Storniert: ${old.n}, ${old.t} Uhr. Hier tippen zum Rückgängigmachen.`); } }
   const ac = q('[data-acc]'), rj = q('[data-rej]'), ro = q('[data-reo]');
   if (ac) accept(ac.dataset.acc);
-  if (rj) { const r = S.r.find(r => r.id === rj.dataset.rej); if (r) { r.st = 'abgelehnt'; r.why = $('why-' + r.id).value.trim(); r.dc = Date.now(); put('requests', r); render(); } }
+  if (rj) { const r = S.r.find(r => r.id === rj.dataset.rej); if (r) { r.st = 'abgelehnt'; r.why = $('why-' + r.id).value.trim(); r.dc = Date.now(); put('requests', r, 'answered'); render(); } }
   if (ro) { const r = S.r.find(r => r.id === ro.dataset.reo); if (r) { const bs = (r.bids || []).map(String); S.b = S.b.filter(b => !bs.includes(String(b.id))); bs.forEach(id => drop('bookings', id)); r.st = 'offen'; r.bids = []; r.units = []; r.why = ''; r.dc = 0; put('requests', r); render(); } }
   if (e.target.id === 'here') { $('tb2').value = sel; $('t2').value = at; $('p2').value = Math.min(seats(sel), +$('p2').value || 2); $('n2').focus(); $('f2').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 });
@@ -551,22 +585,26 @@ addEventListener('hashchange', view);
 addEventListener('resize', () => { if (!edit && core && (VIEWS[location.hash] || 'Buch') === 'Buch') renderBook(); });
 
 // ---- Anmeldung, Betrieb wählen ----
-const show = id => ['vWait', 'vLogin', 'vTrial', 'vPick', 'app'].forEach(k => { $(k).hidden = k !== id; });
+const show = id => ['vWait', 'vLogin', 'vTrial', 'vNewPw', 'vPick', 'app'].forEach(k => { $(k).hidden = k !== id; });
 const rebuild = () => { core = makeCore(LAY, C, () => S.b); TABLES = core.TABLES; ROOMS = core.ROOMS; T = core.T; RN = core.RN; if (!ed && !RN[rm]) rm = ROOMS[0].id; };
-const AUTHERR = { 'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.', 'auth/wrong-password': 'E-Mail oder Passwort stimmt nicht.', 'auth/user-not-found': 'E-Mail oder Passwort stimmt nicht.', 'auth/invalid-email': 'Bitte eine gültige E-Mail-Adresse eingeben.', 'auth/too-many-requests': 'Zu viele Versuche. Bitte kurz warten.', 'auth/network-request-failed': 'Keine Verbindung. Bitte Internet prüfen.' };
+const autherr = x => !navigator.onLine || /fetch|network/i.test(String(x && x.message)) ? 'Keine Verbindung. Bitte Internet prüfen.' : x && x.status === 429 ? 'Zu viele Versuche. Bitte kurz warten.' : x && /valid email|missing email/i.test(String(x.message)) ? 'Bitte eine gültige E-Mail-Adresse eingeben.' : x && (x.status === 400 || /invalid login/i.test(String(x.message))) ? 'E-Mail oder Passwort stimmt nicht.' : 'Anmeldung fehlgeschlagen.';
+const signIn = async (email, password) => { const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) throw error; };
+const APPURL = location.origin + '/app';
 const lmsg = m => { $('lmsg').hidden = !m; $('lmsg').textContent = m || ''; };
 $('fl').addEventListener('submit', async e => {
   e.preventDefault(); lmsg(''); $('lgo').disabled = true;
-  try { await signInWithEmailAndPassword(auth, $('lemail').value.trim(), $('lpw').value); } catch (x) { lmsg(AUTHERR[x.code] || 'Anmeldung fehlgeschlagen.'); }
+  try { await signIn($('lemail').value.trim(), $('lpw').value); } catch (x) { lmsg(autherr(x)); }
   $('lgo').disabled = false;
 });
 $('lforgot').onclick = async () => {
   const em = $('lemail').value.trim(); if (!em) { lmsg('Bitte oben zuerst die E-Mail-Adresse eintragen.'); $('lemail').focus(); return; }
-  try { await sendPasswordResetEmail(auth, em); } catch (x) { if (x.code === 'auth/invalid-email' || x.code === 'auth/network-request-failed') { lmsg(AUTHERR[x.code]); return; } }
-  lmsg('Falls es ein Konto mit dieser Adresse gibt, ist jetzt eine Mail mit einem Link zum Passwort unterwegs.');
+  if (!reMail.test(em)) { lmsg('Bitte eine gültige E-Mail-Adresse eingeben.'); return; }
+  const { error } = await sb.auth.resetPasswordForEmail(em, { redirectTo: APPURL });
+  if (error && netErr(error)) { lmsg('Keine Verbindung. Bitte Internet prüfen.'); return; }
+  lmsg('Falls es ein Konto mit dieser Adresse gibt, ist jetzt eine Mail mit einem Link zum Passwort unterwegs. Kommt keine Mail an, kann der Inhaber unter Einstellungen einen Passwort-Link erzeugen.');
 };
 let trialCode = '';
-const pub = async (path, body) => { try { const r = await fetch('/api' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); let j = {}; try { j = await r.json(); } catch (e) {} return r.ok ? { ok: true, ...j } : { ok: false, message: j.message || 'Das hat gerade nicht geklappt.' }; } catch (e) { return { ok: false, message: 'Keine Verbindung. Bitte Internet prüfen.' }; } };
+const pub = async (path, body) => { try { const r = await fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); let j = {}; try { j = await r.json(); } catch (e) {} return r.ok ? { ok: true, ...j } : { ok: false, message: j.message || 'Das hat gerade nicht geklappt.' }; } catch (e) { return { ok: false, message: 'Keine Verbindung. Bitte Internet prüfen.' }; } };
 $('tback').onclick = () => { show('vLogin'); };
 $('ft').onsubmit = async e => {
   e.preventDefault(); const m = $('tmsg'); m.hidden = true; $('tgo').disabled = true;
@@ -574,7 +612,7 @@ $('ft').onsubmit = async e => {
   const r = await pub('/trial', { code: trialCode, name: $('tbname').value.trim(), email, password: pw, website: $('twebsite').value });
   if (!r.ok) { m.textContent = r.message; m.hidden = false; $('tgo').disabled = false; return; }
   try { localStorage.setItem('rb-tenant', r.slug); } catch (x) {}
-  try { await signInWithEmailAndPassword(auth, email, pw); $('ft').reset(); $('lcode').value = ''; }
+  try { await signIn(email, pw); $('ft').reset(); $('lcode').value = ''; }
   catch (x) { show('vLogin'); lmsg('Der Betrieb ist angelegt. Bitte jetzt mit E-Mail und Passwort anmelden.'); }
   $('tgo').disabled = false;
 };
@@ -589,12 +627,12 @@ $('fc').onsubmit = async e => {
     }
     if (code.length !== 8) throw 0;
     const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
-    await signInWithEmailAndPassword(auth, `code.${h}@${LOCAL ? 'demo-resbuch.firebaseapp.com' : firebaseConfig.authDomain}`, code);
-  } catch (x) { lmsg(x && x.code === 'auth/too-many-requests' ? 'Zu viele Versuche. Bitte später noch einmal.' : x && x.code === 'auth/network-request-failed' ? 'Keine Verbindung. Bitte Internet prüfen.' : 'Diesen Testcode gibt es nicht.'); }
+    await signIn(`code.${h}@${ACCOUNT_DOMAIN}`, code);
+  } catch (x) { lmsg(x && x.status === 429 ? 'Zu viele Versuche. Bitte später noch einmal.' : x && netErr(x) ? 'Keine Verbindung. Bitte Internet prüfen.' : 'Diesen Testcode gibt es nicht.'); }
   $('cgo').disabled = false;
 };
 const leave = () => { if (ed) { ed = null; $('vChef').classList.remove('editing'); $('ed').hidden = true; } unsub.forEach(u => u()); unsub = []; tid = null; core = null; live = []; extra = {}; S.b = []; S.r = []; };
-const logout = async () => { leave(); try { localStorage.removeItem('rb-me'); } catch (e) {} await signOut(auth); };
+const logout = async () => { leave(); try { localStorage.removeItem('rb-me'); } catch (e) {} await sb.auth.signOut({ scope: 'local' }); };
 $('logout').onclick = logout; $('plogout').onclick = logout;
 $('switch').onclick = () => { leave(); try { localStorage.removeItem('rb-tenant'); } catch (e) {} pick(); };
 
@@ -651,33 +689,67 @@ function enter(slug) {
   $('glink').value = `${location.origin}/r/${slug}`; $('gopen').href = `/r/${slug}`;
   $('gembed').value = `<iframe src="${location.origin}/r/${slug}?embed=1" style="width:100%;max-width:680px;height:1500px;border:0" title="Tisch reservieren"></iframe>`;
   status('Verbinde …'); show('vWait'); rbStep('Reservierungen werden aus der Datenbank geladen');
-  const start = () => {
-    unsub.push(onSnapshot(query(col('bookings'), where('d', '>=', FROM)), sn => {
-      const was = new Set(live.map(b => String(b.id)));
-      live = sn.docs.map(x => cleanB(x.id, x.data())).filter(Boolean); merge();
-      if (gotB) { const nb = live.find(b => !was.has(b.id) && !mine.has(b.id) && b.c > boot); if (nb) toast(`Neue Reservierung: ${nb.n}, ${nb.p} Pers., ${fmtD(nb.d)} ${nb.t} Uhr`); }
-      gotB = true; render();
-    }, e => status('Datenbank nicht erreichbar: ' + (e && e.message || e))));
-    unsub.push(onSnapshot(query(col('requests'), where('d', '>=', FROM)), sn => {
-      const was = new Set(S.r.map(r => r.id));
-      S.r = sn.docs.map(x => cleanR(x.id, x.data())).filter(Boolean);
-      if (gotR) { const nr = S.r.find(r => !was.has(r.id) && !mine.has(r.id) && r.c > boot); if (nr) toast(`Neue Anfrage: ${nr.p} PAX · ${nr.occ}`); }
-      gotR = true; render();
-    }, () => {}));
-    if (role === 'owner') unsub.push(onSnapshot(col('members'), sn => {
-      const L = sn.docs.map(x => x.data()).sort((a, b) => String(a.email).localeCompare(String(b.email)));
-      $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.device ? 'Tablets und Handys mit Zugangslink' : m.code ? m.label || 'Gerätecode' : m.email)}</b><small>${m.device ? 'Geräte-Zugang über Link' : m.code ? 'Zugang mit Gerätecode' : m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
-    }, () => {}));
-  };
-  unsub.push(onSnapshot(doc(db, 'tenants', slug), sn => {
-    if (!sn.exists()) { status('Dieser Betrieb wurde nicht gefunden.'); return; }
-    const t = sn.data(); LAY = cleanLayout(t.layout); if (!LAY) { status('Der Raumplan fehlt. Bitte den Betreiber informieren.'); return; }
+  const mySlug = slug, here = () => tid === mySlug;
+  const CK = 'rb-cache-' + slug, keep = () => { try { localStorage.setItem(CK, JSON.stringify({ t: tenantRow, b: live.map(b => ({ id: b.id, d: b.d, doc: plain(b) })), r: S.r.map(r => ({ id: r.id, d: r.d, doc: plain(r) })) })); } catch (e) {} };
+  let tenantRow = null;
+  const useTenant = t => {
+    tenantRow = t; LAY = cleanLayout(t.layout); if (!LAY) { status('Der Raumplan fehlt. Bitte den Betreiber informieren.'); return false; }
     C = cleanCfg(t.cfg, LAY); rebuild(); $('tname').textContent = t.name || slug;
-    if (first) { first = false; day = firstOpen(); at = at0(); bday = ymd(new Date()); status(); show('app'); view(); start(); }
-    drawCfg(); render();
-  }, e => { leave(); try { localStorage.removeItem('rb-tenant'); } catch (x) {} pick(); }));
+    if (first) { first = false; day = firstOpen(); at = at0(); bday = ymd(new Date()); status(); show('app'); view(); }
+    drawCfg(); render(); return true;
+  };
+  const useB = rows => {
+    const was = new Set(live.map(b => String(b.id)));
+    live = overlay('bookings', rows.map(x => cleanB(x.id, rowDoc(x))).filter(Boolean)); merge();
+    if (gotB) { const nb = live.find(b => !was.has(b.id) && !mine.has(b.id) && b.c > boot); if (nb) toast(`Neue Reservierung: ${nb.n}, ${nb.p} Pers., ${fmtD(nb.d)} ${nb.t} Uhr`); }
+    gotB = true; render();
+  };
+  const useR = rows => {
+    const was = new Set(S.r.map(r => r.id));
+    S.r = overlay('requests', rows.map(x => cleanR(x.id, rowDoc(x))).filter(Boolean));
+    if (gotR) { const nr = S.r.find(r => !was.has(r.id) && !mine.has(r.id) && r.c > boot); if (nr) toast(`Neue Anfrage: ${nr.p} PAX · ${nr.occ}`); }
+    gotR = true; render();
+  };
+  const loadT = async () => {
+    const { data, error } = await sb.from('tenants').select('name,layout,cfg').eq('slug', slug); if (!here()) return false;
+    if (error) throw error;
+    if (!data.length) { leave(); try { localStorage.removeItem('rb-tenant'); } catch (x) {} await refreshMe().catch(() => {}); pick(); return false; } // kein Zugang mehr
+    return useTenant(data[0]);
+  };
+  const loadB = async () => { const { data, error } = await sb.from('bookings').select('id,d,doc').eq('tenant', slug).gte('d', FROM); if (!error && here()) { useB(data); keep(); } };
+  const loadR = async () => { const { data, error } = await sb.from('requests').select('id,d,doc').eq('tenant', slug).gte('d', FROM); if (!error && here()) { useR(data); keep(); } };
+  const loadM = async () => {
+    if (role !== 'owner') return;
+    const { data, error } = await sb.from('members').select('uid,email,role,device,code,label').eq('tenant', slug); if (error || !here()) return;
+    const L = data.sort((a, b) => String(a.email).localeCompare(String(b.email)));
+    $('members').innerHTML = L.map(m => `<div class="mem"><div><b>${esc(m.device ? 'Tablets und Handys mit Zugangslink' : m.code ? m.label || 'Gerätecode' : m.email)}</b><small>${m.device ? 'Geräte-Zugang über Link' : m.code ? 'Zugang mit Gerätecode' : m.role === 'owner' ? 'Inhaber' : 'Personal'}</small></div>${m.device || m.code || m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-pw-mem="${esc(m.uid)}">Passwort-Link</button>`}${m.uid === me.uid ? '' : `<button type="button" class="bbtn" data-rm-mem="${esc(m.uid)}">Entfernen</button>`}</div>`).join('');
+  };
+  const all = async () => { try { if (await loadT() === false) return; await Promise.all([loadB(), loadR(), loadM()]); status(); } catch (e) { if (here()) status(first ? 'Datenbank nicht erreichbar: ' + (e && e.message || e) : ''); } };
+  // Ohne Netz startet die App mit dem zuletzt gesehenen Stand
+  const offline = () => { try { const c = JSON.parse(localStorage.getItem(CK)); if (c && c.t && first && useTenant(c.t)) { useB(c.b || []); useR(c.r || []); } } catch (e) {} };
+  // Jede Änderung in der Datenbank meldet sich hier. Geladen wird dann die ganze Liste, das ist bei einem Betrieb klein.
+  const timers = {}, soon = (k, fn) => { clearTimeout(timers[k]); timers[k] = setTimeout(() => { if (here()) fn(); }, 120); };
+  const mineT = p => ((p.new && p.new.tenant) || (p.old && p.old.tenant)) === slug;
+  let ch = null, chT = null;
+  const listen = () => { if (!here()) return; if (ch) sb.removeChannel(ch); ch = sb.channel('betrieb-' + slug)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'bookings' }, p => { if (mineT(p)) soon('b', loadB); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, p => { if (mineT(p)) soon('r', loadR); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'members' }, p => { if (mineT(p)) { soon('m', loadM); soon('t', loadT); } })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tenants' }, p => { if (((p.new && p.new.slug) || (p.old && p.old.slug)) === slug) soon('t', loadT); })
+    // Meldet der Server, dass er die Datenbank gerade nicht mithören kann, wird kurz darauf neu verbunden
+    .on('system', {}, p => { if (p && p.extension === 'postgres_changes' && p.status !== 'ok') { clearTimeout(chT); chT = setTimeout(listen, 3000); } })
+    .subscribe(st => { if (st === 'SUBSCRIBED' && here()) all(); }); };
+  listen();
+  const tick = setInterval(() => { if (navigator.onLine && document.visibilityState === 'visible') all(); }, 60000);
+  const wake = () => { if (document.visibilityState === 'visible' && navigator.onLine) all(); };
+  addEventListener('online', wake); document.addEventListener('visibilitychange', wake);
+  unsub.push(() => { clearInterval(tick); removeEventListener('online', wake); document.removeEventListener('visibilitychange', wake); Object.values(timers).forEach(clearTimeout); clearTimeout(chT); if (ch) sb.removeChannel(ch); });
+  all().then(() => { if (first && here()) offline(); });
+  flush();
 }
 $('members').addEventListener('click', async e => {
+  const pw = e.target.closest('[data-pw-mem]');
+  if (pw) { const m = $('mmsg'); m.hidden = false; try { const r = await api(`/t/${tid}/members/${pw.dataset.pwMem}/link`, { method: 'POST' }); m.innerHTML = `Passwort-Link für ${esc(r.email)}. Bitte weiterschicken, er gilt nur kurz:<br><input readonly value="${esc(r.link)}" onclick="this.select()">`; } catch (x) { m.textContent = x.message; } return; }
   const b = e.target.closest('[data-rm-mem]'); if (!b) return;
   try { await api(`/t/${tid}/members/${b.dataset.rmMem}`, { method: 'DELETE' }); } catch (x) { $('mmsg').hidden = false; $('mmsg').textContent = x.message; }
 });
@@ -699,26 +771,44 @@ $('dmake').onclick = async () => {
 };
 $('dcopy').onclick = async () => { try { await navigator.clipboard.writeText($('dlink').value); toast('Zugangslink kopiert.'); } catch (e) { $('dlink').select(); toast('Bitte den markierten Link von Hand kopieren.'); } };
 $('gcopy').onclick = async () => { try { await navigator.clipboard.writeText($('glink').value); toast('Link kopiert.'); } catch (e) { $('glink').select(); toast('Bitte den markierten Link von Hand kopieren.'); } };
-$('pwreset').onclick = async () => { const m = $('accmsg'); m.hidden = false; try { await sendPasswordResetEmail(auth, me.email); m.textContent = 'Mail ist unterwegs an ' + me.email + '.'; } catch (e) { m.textContent = 'Das hat nicht geklappt. Bitte später nochmal versuchen.'; } };
+$('pwreset').onclick = () => { $('npw').value = ''; $('nmsg').hidden = true; $('ncancel').hidden = false; show('vNewPw'); $('npw').focus(); };
 
 // Zugangslink: /app#z=<betrieb>.<schlüssel> meldet das Gerät ohne Passwort an und bleibt danach angemeldet
 const zl = location.hash.match(/^#z=([a-z0-9-]+)\.([\w-]{20,})$/);
 if (zl) {
   history.replaceState(null, '', location.pathname + '#buch');
-  signInWithEmailAndPassword(auth, `geraet.${zl[1]}@${LOCAL ? 'demo-resbuch.firebaseapp.com' : firebaseConfig.authDomain}`, zl[2])
+  signIn(`geraet.${zl[1]}@${ACCOUNT_DOMAIN}`, zl[2])
     .then(() => { try { localStorage.setItem('rb-tenant', zl[1]); } catch (e) {} })
-    .catch(() => { if (auth.currentUser) return; show('vLogin'); lmsg('Dieser Zugangslink gilt nicht mehr. Bitte beim Inhaber einen neuen Link holen.'); });
+    .catch(() => { if (session) return; show('vLogin'); lmsg('Dieser Zugangslink gilt nicht mehr. Bitte beim Inhaber einen neuen Link holen.'); });
 }
 rbStep('Anmeldung wird geprüft');
-onAuthStateChanged(auth, async user => {
-  leave();
-  if (!user) { me = null; show('vLogin'); return; }
+// Neues Passwort festlegen: nach einem Passwort-Link oder aus den Einstellungen
+let recovering = /type=recovery/.test(location.hash);
+$('fn').onsubmit = async e => {
+  e.preventDefault(); const m = $('nmsg'), pw = $('npw').value; m.hidden = true;
+  if (pw.length < 8) { m.textContent = 'Das Passwort braucht mindestens 8 Zeichen.'; m.hidden = false; return; }
+  $('ngo').disabled = true; const { error } = await sb.auth.updateUser({ password: pw }); $('ngo').disabled = false;
+  if (error) { m.textContent = netErr(error) ? 'Keine Verbindung. Bitte Internet prüfen.' : /different|same/i.test(error.message) ? 'Bitte ein anderes Passwort als bisher wählen.' : 'Das hat nicht geklappt. Bitte den Link neu anfordern.'; m.hidden = false; return; }
+  $('npw').value = ''; recovering = false; history.replaceState(null, '', location.pathname + '#buch'); toast('Das neue Passwort gilt ab jetzt.'); started = null; begin(session);
+};
+$('ncancel').onclick = () => { started = null; begin(session); };
+let started = null;
+async function begin(sn) {
+  session = sn; const user = sn && sn.user;
+  if (!user) { started = null; leave(); me = null; show('vLogin'); return; }
+  if (recovering) { leave(); $('ncancel').hidden = true; show('vNewPw'); return; }
+  if (started === user.id) return; // nur einmal je Anmeldung, nicht bei jeder Erneuerung des Schlüssels
+  started = user.id; leave();
   show('vWait'); rbStep('Konto wird beim Server abgefragt');
   try { await refreshMe(); }
-  catch (e) { try { me = JSON.parse(localStorage.getItem('rb-me')); } catch (x) { me = null; } if (!me || me.uid !== user.uid) { show('vLogin'); lmsg('Keine Verbindung zum Server. Bitte Internet prüfen und neu laden.'); return; } }
+  catch (e) { try { me = JSON.parse(localStorage.getItem('rb-me')); } catch (x) { me = null; } if (!me || me.uid !== user.id) { started = null; show('vLogin'); lmsg('Keine Verbindung zum Server. Bitte Internet prüfen und neu laden.'); return; } }
+  if (started !== user.id) return;
   const slugs = Object.keys(me.tenants || {}); let saved = null; try { saved = localStorage.getItem('rb-tenant'); } catch (e) {}
   if (saved && me.tenants[saved]) enter(saved);
   else if (slugs.length === 1 && !me.super) enter(slugs[0]);
   else pick();
-});
+}
+rbStep('Anmeldung wird geprüft');
+// Nicht im Ereignis selbst weiterarbeiten: Supabase hält dort noch eine Sperre
+sb.auth.onAuthStateChange((ev, sn) => { if (ev === 'PASSWORD_RECOVERY') recovering = true; setTimeout(() => begin(sn), 0); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -296,6 +296,17 @@ nav .sm{display:inline}
 </form>
 </section>
 
+<section class="gate" id="vNewPw" hidden>
+<h1>Neues Passwort</h1>
+<p class="sub">Bitte ein Passwort mit mindestens 8 Zeichen festlegen.</p>
+<form id="fn">
+<label for="npw">Neues Passwort</label><input id="npw" type="password" required minlength="8" maxlength="100" autocomplete="new-password">
+<button class="go" type="submit" id="ngo">Passwort speichern</button>
+<button type="button" class="link" id="ncancel" hidden>Abbrechen</button>
+<p class="ok warn" id="nmsg" role="alert" hidden></p>
+</form>
+</section>
+
 <section class="gate" id="vPick" hidden>
 <h1>Betrieb wählen</h1>
 <p class="sub" id="pwho"></p>
@@ -407,7 +418,7 @@ nav .sm{display:inline}
 </div>
 <h2>Konto</h2>
 <p>Angemeldet als <b id="whoami"></b></p>
-<div class="copy"><button type="button" class="bbtn" id="pwreset">Passwort ändern (Mail senden)</button><button type="button" class="bbtn" id="switch" hidden>Betrieb wechseln</button><button type="button" class="bbtn" id="logout">Abmelden</button></div>
+<div class="copy"><button type="button" class="bbtn" id="pwreset">Passwort ändern</button><button type="button" class="bbtn" id="switch" hidden>Betrieb wechseln</button><button type="button" class="bbtn" id="logout">Abmelden</button></div>
 <p class="ok" id="accmsg" hidden></p>
 </main>
 
