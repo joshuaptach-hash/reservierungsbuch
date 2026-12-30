@@ -4,16 +4,16 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "emulators": "npm run build && firebase emulators:start --project demo-resbuch",
-    "test": "npm run build && firebase emulators:exec --project demo-resbuch \"node tests/e2e.cjs\"",
-    "deploy": "npm run build && firebase deploy"
+    "supabase": "supabase start",
+    "test": "npm run build && supabase db reset && firebase emulators:exec --only hosting --project demo-resbuch \"node tests/e2e.cjs\"",
+    "deploy": "npm run build && firebase deploy --only hosting && supabase functions deploy api"
   },
   "dependencies": {
-    "firebase": "^13.5.1"
+    "@supabase/supabase-js": "^2.121.0"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",
-    "firebase-admin": "^14.7.0",
-    "firebase-tools": "^14.27.0"
+    "firebase-tools": "^14.27.0",
+    "supabase": "^3.8.0"
   }
 }

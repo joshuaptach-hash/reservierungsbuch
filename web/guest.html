@@ -77,7 +77,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),pad=n=>St
 const qs=new URLSearchParams(location.search);
 // Adresse: /r/<betrieb> oder ?b=<betrieb> (zum Einbetten: &embed=1)
 const slug=(qs.get('b')||location.pathname.split('/').filter(Boolean)[1]||'').toLowerCase();
-const API=(window.RES_API||'')+'/api/t/'+encodeURIComponent(slug);
+const API=(window.RES_API||(['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:54321':'__SUPABASE_URL__')+'/functions/v1')+'/api/t/'+encodeURIComponent(slug);
 if(qs.get('embed'))document.body.classList.add('embed');
 let info=null,day=null,pers=2,art='tisch',pick=null,sl=null,seq=0,busy=false;
 const call=async(path,opt)=>{const r=await fetch(API+path,opt);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.message||'Das hat gerade nicht geklappt. Bitte später nochmal versuchen.');return j};

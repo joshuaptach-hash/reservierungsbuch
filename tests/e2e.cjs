@@ -1,29 +1,64 @@
-// Gesamttest gegen die lokalen Firebase-Emulatoren: npm test
+// Gesamttest gegen die lokale Supabase-Umgebung (npx supabase start) und die gebaute Webseite: npm test
 const { chromium } = require('playwright');
-const { initializeApp } = require('firebase-admin/app');
-const { getAuth } = require('firebase-admin/auth');
-const { getFirestore } = require('firebase-admin/firestore');
 
-const BASE = 'http://127.0.0.1:5000', PROJECT = 'demo-resbuch';
-const FS = `http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents`;
-initializeApp({ projectId: PROJECT });
+const BASE = 'http://127.0.0.1:5000', SB = 'http://127.0.0.1:54321';
+// Allgemein bekannte Schlüssel der lokalen Testumgebung
+const ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
+const SERVICE = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+const SUPER = '00000000-0000-4000-8000-000000000001';
+const jf = async (url, { method = 'GET', key = SERVICE, token, body, prefer } = {}) => {
+  const r = await fetch(url, { method, headers: { apikey: key, Authorization: 'Bearer ' + (token || key), 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+  return { status: r.status, ok: r.ok, j };
+};
+const pg = (path, o) => jf(SB + '/rest/v1/' + path, o);
+const e = encodeURIComponent;
+// Kleiner Ersatz für die frühere Datenbank-Schnittstelle der Tests: Pfade wie tenants/<betrieb>/bookings/<id>
+const rowOut = (table, x) => table === 'tenants' ? x : table === 'mail' ? { ...x, text: x.body, replyTo: x.reply_to } : ['bookings', 'requests'].includes(table) ? { ...x.doc, d: x.d } : x;
+const merge = (a, b) => { const o = { ...a }; for (const k of Object.keys(b)) o[k] = b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a && a[k] && typeof a[k] === 'object' ? merge(a[k], b[k]) : b[k]; return o; };
+const db = {
+  doc(path) {
+    const p = path.split('/'), slug = p[1], sub = p[2], id = p[3];
+    const get = async () => { const r = await pg(sub ? `${sub}?tenant=eq.${e(slug)}&id=eq.${e(id)}` : `tenants?slug=eq.${e(slug)}`); const x = (r.j || [])[0]; return { exists: !!x, data: () => rowOut(sub || 'tenants', x) }; };
+    const write = async (data, opt) => {
+      if (sub) { const { d, ...doc } = data; const r = await pg(`${sub}?on_conflict=tenant,id`, { method: 'POST', prefer: 'resolution=merge-duplicates', body: { tenant: slug, id, d, doc: { d, ...doc } } }); if (!r.ok) throw new Error(JSON.stringify(r.j)); return; }
+      const cur = (await get()).data(), next = opt && opt.merge ? merge(cur, data) : data, patch = {}; for (const k of Object.keys(data)) patch[k] = next[k];
+      const r = await pg(`tenants?slug=eq.${e(slug)}`, { method: 'PATCH', body: patch }); if (!r.ok) throw new Error(JSON.stringify(r.j));
+    };
+    return { get, set: write, update: d => write(d, { merge: false }) };
+  },
+  collection(path) {
+    const p = path.split('/'), table = p[2] || p[0], slug = p[2] ? p[1] : null, conds = [];
+    const q = { where(k, op, v) { conds.push([k, v]); return q; }, async get() { const r = await pg(table + (slug ? `?tenant=eq.${e(slug)}` : '')); const L = (r.j || []).map(x => rowOut(table, x)).filter(x => conds.every(([k, v]) => x[k] === v)); return { size: L.length, docs: L.map(x => ({ data: () => x })) }; } };
+    return q;
+  },
+};
+const uidOf = async email => (await pg('rpc/uid_by_email', { method: 'POST', body: { e: email } })).j;
+const getAuth = () => ({
+  createUser: async ({ uid, email, password }) => { const r = await jf(SB + '/auth/v1/admin/users', { method: 'POST', body: { ...(uid ? { id: uid } : {}), email, password, email_confirm: true } }); if (!r.ok) throw new Error(JSON.stringify(r.j)); return { uid: r.j.id }; },
+  getUserByEmail: async email => ({ uid: await uidOf(email) }),
+  updateUser: async (uid, patch) => { const r = await jf(SB + '/auth/v1/admin/users/' + uid, { method: 'PUT', body: patch }); if (!r.ok) throw new Error(JSON.stringify(r.j)); },
+});
 let pass = 0, failN = 0;
 const ok = (c, name, extra) => { if (c) { pass++; console.log('  ok  ' + name); } else { failN++; console.log('FEHLER ' + name + (extra !== undefined ? ' → ' + JSON.stringify(extra) : '')); } };
 let ipN = 0;
 const api = async (path, { method = 'GET', body, token, ip } = {}) => {
-  const r = await fetch(BASE + '/api' + path, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip || '10.1.0.' + (++ipN), ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(SB + '/functions/v1/api' + path, { method, headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip || '10.1.0.' + (++ipN), ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   let j = {}; try { j = await r.json(); } catch (e) {}
   return { status: r.status, ...j };
 };
-const signIn = async (email, password) => (await (await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) })).json()).idToken;
+const signIn = async (email, password) => ((await jf(SB + '/auth/v1/token?grant_type=password', { method: 'POST', key: ANON, body: { email, password } })).j || {}).access_token;
 const setPw = async (email, password) => { const u = await getAuth().getUserByEmail(email); await getAuth().updateUser(u.uid, { password }); return u.uid; };
 const until = async (fn, ms = 6000) => { const t = Date.now(); let v; while (Date.now() - t < ms) { v = await fn(); if (v) return v; await new Promise(r => setTimeout(r, 150)); } return v; };
-const fsGet = async (path, token) => (await fetch(FS + '/' + path, { headers: token ? { Authorization: 'Bearer ' + token } : {} })).status;
+// Liest wie die App mit dem Schlüssel eines Nutzers (oder ganz ohne Anmeldung). 200 = es kommt etwas zurück, 403 = nichts zu sehen.
+const tableOf = path => { const p = path.split('/'); return p[2] ? [p[2], `tenant=eq.${e(p[1])}`] : p[0] === 'tenants' ? ['tenants', `slug=eq.${e(p[1])}`] : [p[0], '']; };
+const fsGet = async (path, token) => { const [t, f] = tableOf(path), r = await pg(`${t}?${f}`, { key: ANON, token }); return r.ok && Array.isArray(r.j) && r.j.length ? 200 : 403; };
 const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await page.waitForSelector('#vLogin:not([hidden])'); await page.fill('#lemail', email); await page.fill('#lpw', pw); await page.click('#lgo'); };
 
 (async () => {
-  const db = getFirestore();
-  await getAuth().createUser({ uid: 'super1', email: 'betreiber@test.de', password: 'betreiber123' });
+  // Nach dem Zurücksetzen der Datenbank brauchen die Dienste einen Moment
+  for (let i = 0; i < 60; i++) { const up = await Promise.all([fetch(SB + '/auth/v1/health', { headers: { apikey: ANON } }), fetch(SB + '/functions/v1/api/t/gibt-es-nicht'), fetch(SB + '/rest/v1/tenants?select=slug', { headers: { apikey: SERVICE, Authorization: 'Bearer ' + SERVICE } })]).then(r => r[0].status === 200 && r[1].status === 404 && r[2].status === 200).catch(() => false); if (up) break; await new Promise(r => setTimeout(r, 1000)); }
+  await getAuth().createUser({ uid: SUPER, email: 'betreiber@test.de', password: 'betreiber123' });
   const browser = await chromium.launch(), errs = [];
   const ctx = async (w = 1280, h = 800) => { const c = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: 'dark', deviceScaleFactor: process.env.SHOTS ? 2 : 1 }); const p = await c.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept()); return p; };
 
@@ -118,8 +153,16 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok(await fsGet('tenants/linde/bookings', chefTok) === 403, 'Inhaberin liest keinen fremden Betrieb');
   ok(await fsGet('tenants/sportheim/requests', wirtTok) === 403, 'fremder Inhaber liest keine Anfragen');
   ok(await fsGet('tenants/sportheim/bookings', supTok) === 403, 'Betreiber liest ohne Freigabe keine Gästedaten');
-  ok(await fsGet('ratelimits', chefTok) === 403 && await fsGet('users/super1', chefTok) === 403, 'interne Sammlungen gesperrt');
-  const patch = async (path, token, fields, mask) => (await fetch(`${FS}/${path}?${mask.map(m => 'updateMask.fieldPaths=' + m).join('&')}`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields }) })).status;
+  ok(await fsGet('ratelimits', chefTok) === 403 && await fsGet('trials', chefTok) === 403, 'interne Sammlungen gesperrt');
+  // Schreibt wie die App mit dem Schlüssel eines Nutzers. 200 = hat geklappt, 403 = abgelehnt.
+  const plainV = v => 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue : 'integerValue' in v ? +v.integerValue : {};
+  const patch = async (path, token, fields) => {
+    const p = path.split('/'), o = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, plainV(v)])); let r;
+    if (p[2] === 'members') r = await pg('members', { method: 'POST', key: ANON, token, prefer: 'return=representation', body: { tenant: p[1], uid: await uidOf('wirt@test.de'), ...o } });
+    else if (p[2] === 'bookings') r = await pg('bookings?on_conflict=tenant,id', { method: 'POST', key: ANON, token, prefer: 'return=representation,resolution=merge-duplicates', body: { tenant: p[1], id: p[3], d: o.d, doc: o } });
+    else r = await pg(`tenants?slug=eq.${e(p[1])}`, { method: 'PATCH', key: ANON, token, prefer: 'return=representation', body: o });
+    return r.ok && Array.isArray(r.j) && r.j.length ? 200 : 403;
+  };
   ok(await patch('tenants/sportheim', chefTok, { active: { booleanValue: false } }, ['active']) === 403, 'Inhaberin kann Status nicht selbst ändern');
   ok(await patch('tenants/sportheim', chefTok, { name: { stringValue: 'Hack' } }, ['name']) === 403, 'Inhaberin kann Namen nicht selbst ändern');
   ok(await patch('tenants/sportheim/members/hacker', wirtTok, { role: { stringValue: 'owner' } }, ['role']) === 403, 'niemand trägt sich selbst als Mitarbeiter ein');
@@ -412,6 +455,45 @@ const login = async (page, email, pw) => { await page.goto(BASE + '/app'); await
   ok((await api('/trial/check', { method: 'POST', body: { code: tr.code }, ip: '10.9.0.2' })).status === 409, 'Testcode gilt nur einmal');
   const tl = await api('/admin/trials', { token: await signIn('betreiber@test.de', 'betreiber123') });
   ok(tl.trials && tl.trials[0].used && tl.trials[0].tenant === 'gasthaus-zur-muehle', 'Betreiber sieht, welcher Betrieb den Code eingelöst hat', tl);
+
+  console.log('12 Ohne Netz weiterarbeiten');
+  const fl = await ctx(); await login(fl, 'chefin@test.de', 'chefin123'); await fl.waitForSelector('#app:not([hidden])');
+  await fl.waitForFunction(() => document.getElementById('st').textContent === 'Live');
+  const funk = async () => (await db.collection('tenants/sportheim/bookings').where('n', '==', 'Funkloch').get()).size;
+  await fl.context().setOffline(true);
+  await fl.click('#vBuch tr.add'); await fl.fill('#e-t', '12:00'); await fl.fill('#e-n', 'Funkloch'); await fl.fill('#e-p', '3'); await fl.click('#e-save');
+  if (await fl.$('#e-save')) await fl.click('#e-save');
+  ok((await rows(fl)).some(r => /Funkloch/.test(r)), 'Eintrag steht ohne Netz sofort im Buch');
+  ok(/Offline/.test(await fl.textContent('#st')) && /1 Änderung wird übertragen/.test(await fl.textContent('#st')), 'App zeigt, dass eine Änderung wartet', await fl.textContent('#st'));
+  await fl.waitForTimeout(1500); ok(await funk() === 0, 'ohne Netz kommt nichts beim Server an');
+  // Neustart der App, während der Server nicht erreichbar ist: der Eintrag darf nicht verloren gehen
+  await fl.context().route(u => u.port === '54321', r => r.abort()); await fl.context().setOffline(false);
+  await fl.reload(); await fl.waitForSelector('#app:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok(await fl.evaluate(() => JSON.parse(localStorage.getItem('rb-out')).length) === 1 && (await rows(fl)).some(r => /Funkloch/.test(r)), 'Änderung übersteht einen Neustart ohne Server');
+  await fl.context().unroute(u => u.port === '54321'); await fl.context().unrouteAll(); await fl.reload(); await fl.waitForSelector('#app:not([hidden])');
+  ok(await until(async () => await funk() === 1, 15000), 'mit Netz wird die Änderung nachgetragen');
+  await fl.waitForFunction(() => document.getElementById('st').textContent === 'Live', null, { timeout: 8000 }).catch(() => {});
+  ok(await fl.textContent('#st') === 'Live' && (await rows(fl)).some(r => /Funkloch/.test(r)), 'danach ist die App wieder live', await fl.textContent('#st'));
+
+  console.log('13 Passwort-Link statt Passwort-Mail');
+  const chTok = await signIn('chefin@test.de', 'chefin123');
+  const nm = await api('/t/sportheim/members', { method: 'POST', token: chTok, body: { email: 'aushilfe@test.de' } });
+  const auid = await uidOf('aushilfe@test.de');
+  ok(auid && (await api(`/t/sportheim/members/${auid}/link`, { method: 'POST' })).status === 401, 'ohne Anmeldung kein Passwort-Link', nm);
+  ok((await api(`/t/sportheim/members/${auid}/link`, { method: 'POST', token: await signIn('wirt@muehle.de', 'muehle-2026') })).status === 403, 'fremder Inhaber bekommt keinen Passwort-Link');
+  await fl.evaluate(() => { location.hash = '#einstellungen'; });
+  await fl.waitForSelector('#members [data-pw-mem]', { timeout: 8000 }).catch(() => {});
+  await fl.click('#members [data-pw-mem]'); await fl.waitForSelector('#mmsg input', { timeout: 8000 }).catch(() => {});
+  const plink = await fl.inputValue('#mmsg input').catch(() => '');
+  ok(/type=recovery/.test(plink), 'Inhaberin erzeugt einen Passwort-Link', plink);
+  const au = await ctx(); await au.goto(plink); await au.waitForSelector('#vNewPw:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok(await au.isVisible('#npw'), 'Link öffnet die Seite für ein neues Passwort');
+  await au.fill('#npw', 'kurz'); await au.evaluate(() => document.getElementById('fn').noValidate = true); await au.click('#ngo');
+  ok(/mindestens 8 Zeichen/.test(await au.textContent('#nmsg')), 'zu kurzes Passwort wird abgelehnt');
+  await au.fill('#npw', 'aushilfe-2027'); await au.click('#ngo'); await au.waitForSelector('#app:not([hidden])', { timeout: 15000 }).catch(() => {});
+  ok(await au.isVisible('#app') && !!(await signIn('aushilfe@test.de', 'aushilfe-2027')), 'neues Passwort gilt, Aushilfe ist im Buch');
+  ok(!(await signIn('aushilfe@test.de', 'falsch-falsch')), 'falsches Passwort wird abgelehnt');
+
   ok(errs.length === 0, 'keine Fehler in den Seiten', errs);
   await browser.close();
   console.log(`\n${pass} bestanden, ${failN} fehlgeschlagen`);

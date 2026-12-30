@@ -1,4 +1,4 @@
-# Spielt jede neue Version auf Firebase auf. Läuft erst, wenn im Repository unter
+# Spielt die Seiten jeder neuen Version auf Firebase Hosting auf (Datenbank und Server liegen bei Supabase). Läuft erst, wenn im Repository unter
 # Settings > Secrets and variables > Actions die Variable FIREBASE_PROJECT_ID und
 # das Secret FIREBASE_SERVICE_ACCOUNT (Schlüssel eines Dienstkontos als JSON) hinterlegt sind.
 name: Deploy
@@ -15,8 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npm ci --prefix functions
       - run: npm run build
       - uses: google-github-actions/auth@v2
         with: { credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}' }
-      - run: npx firebase deploy --project "${{ vars.FIREBASE_PROJECT_ID }}" --non-interactive --force
+      - run: npx firebase deploy --project "${{ vars.FIREBASE_PROJECT_ID }}" --only hosting --non-interactive
