@@ -5,6 +5,5 @@ functions/index.js.map
 *.log
 .firebase/
 functions/.env.local
-supabase/functions/api/index.js
 supabase/.temp/
 supabase/.branches/
