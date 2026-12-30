@@ -2,7 +2,7 @@
 // der Schutz der Daten liegt in den Zugriffsregeln der Datenbank (supabase/migrations) und im Server (server/api.js).
 export const SUPABASE = {
   url: 'https://wlyljbuwqufwtqgqkxff.supabase.co',
-  key: '', // „Publishable key“ aus dem Supabase-Projekt, wird beim Umschalten eingetragen
+  key: 'sb_publishable_vp_ULBaiT8DIzmnq3b0PhQ_XUvwcl3z', // „Publishable key“ des Supabase-Projekts
 };
 // Lokale Testumgebung (npx supabase start), der Schlüssel ist der allgemein bekannte Testschlüssel
 export const SUPABASE_LOCAL = {
